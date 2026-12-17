@@ -1,0 +1,182 @@
+:host {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  contain: layout style;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.stage[data-interactive='true'] {
+  cursor: grab;
+}
+
+.stage[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.fallback {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity var(--motion-menu, 240ms) var(--ease-standard, cubic-bezier(.2, 0, 0, 1));
+}
+
+.fallback ::slotted(img),
+.fallback ::slotted(svg) {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-dialog, 300ms) var(--ease-expressive, cubic-bezier(.2, .8, .2, 1));
+}
+
+.stage[data-ready='true'] .canvas {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.stage[data-ready='true'] .fallback {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.hud[hidden] {
+  display: none;
+}
+
+.hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ds-surface);
+  color: var(--ds-muted);
+  border: 1px solid var(--ds-border);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-pill[hidden] {
+  display: none;
+}
+
+.hud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-lavender);
+  flex-shrink: 0;
+}
+
+.stage[data-status='operational'] .hud-dot {
+  background: var(--ds-success);
+}
+
+.stage[data-status='degraded'] .hud-dot {
+  background: var(--ds-warning);
+}
+
+.stage[data-status='partial_outage'] .hud-dot,
+.stage[data-status='major_outage'] .hud-dot {
+  background: var(--ds-error);
+}
+
+.stage[data-status='maintenance'] .hud-dot {
+  background: var(--ds-info);
+}
+
+.hud-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--ds-surface);
+  color: var(--ds-muted);
+  border: 1px solid var(--ds-border);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--motion-hover, 180ms) var(--ease-standard, cubic-bezier(.2, 0, 0, 1)),
+    transform var(--motion-hover, 180ms) var(--ease-expressive, cubic-bezier(.2, .8, .2, 1));
+}
+
+.stage[data-ready='true']:hover .hud-hint,
+.stage[data-ready='true'][data-dragging='true'] .hud-hint {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 679px) {
+  .hud-hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fallback,
+  .canvas,
+  .hud-hint {
+    transition: none !important;
+  }
+  .canvas {
+    display: none;
+  }
+  .fallback {
+    opacity: 1 !important;
+  }
+}

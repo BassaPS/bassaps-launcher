@@ -1,0 +1,385 @@
+pub mod core;
+pub mod platform;
+pub mod security;
+pub mod storage;
+
+use crate::core::admin::{is_elevated, reopen_self_as_admin};
+use crate::core::process::{LaunchStateSnapshot, SessionManager};
+use crate::core::proxy::{
+    ensure_ca_files, get_ca_status, inspect_system_proxy, install_ca_in_user_store,
+    recover_stale_proxy_if_needed, regenerate_ca_files, restore_system_proxy_from_backup, CaStatus,
+    SystemProxyStatus, WindowsSystemProxyBackend,
+};
+use crate::core::srtools_relay::{SrToolsRelayManager, SrToolsRelayStatus};
+use crate::platform::account::{AccountManager, AccountProfile, DeviceFlowStarted, DevicePollResult};
+use crate::platform::news::{NewsArticle, NewsRegistry};
+use crate::platform::releases::{fetch_latest_release_default, LatestReleaseSnapshot};
+use crate::platform::status::{fetch_status_default, StatusSnapshot};
+use crate::security::link_policy::{open_validated_url, validate_external_web_url};
+use crate::storage::config::{
+    app_data_dir, load_config_from, save_config_atomic, LauncherConfig,
+};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{Emitter, State};
+use tokio::sync::RwLock;
+
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct AppState {
+    pub base_dir: PathBuf,
+    pub config: RwLock<LauncherConfig>,
+    pub session: Arc<SessionManager>,
+    pub srtools_relay: Arc<SrToolsRelayManager>,
+    pub news: Arc<NewsRegistry>,
+    pub account: Arc<AccountManager>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    pub platform: String,
+    pub arch: String,
+    pub data_dir: String,
+    pub is_elevated: bool,
+}
+
+#[tauri::command]
+fn get_app_info(state: State<'_, Arc<AppState>>) -> AppInfo {
+    AppInfo {
+        version: APP_VERSION.to_string(),
+        platform: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        data_dir: state.base_dir.to_string_lossy().to_string(),
+        is_elevated: is_elevated(),
+    }
+}
+
+#[tauri::command]
+fn reopen_as_admin(app: tauri::AppHandle) -> Result<(), String> {
+    reopen_self_as_admin()?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_config(state: State<'_, Arc<AppState>>) -> Result<LauncherConfig, String> {
+    Ok(state.config.read().await.clone())
+}
+
+#[tauri::command]
+async fn save_config(
+    state: State<'_, Arc<AppState>>,
+    config: LauncherConfig,
+) -> Result<LauncherConfig, String> {
+    let clean = config.sanitized().map_err(|e| e.to_string())?;
+    save_config_atomic(&state.base_dir, &clean).map_err(|e| e.to_string())?;
+    let resolved_target = clean.resolve_server_base_url();
+    *state.config.write().await = clean.clone();
+    state
+        .session
+        .set_allow_custom_token_target(clean.send_launcher_token_to_custom_server);
+    state
+        .srtools_relay
+        .update_target_if_running(&resolved_target)
+        .await;
+    Ok(clean)
+}
+
+#[tauri::command]
+async fn get_launch_state(state: State<'_, Arc<AppState>>) -> Result<LaunchStateSnapshot, String> {
+    Ok(state.session.snapshot().await)
+}
+
+#[tauri::command]
+async fn launch_game(state: State<'_, Arc<AppState>>) -> Result<LaunchStateSnapshot, String> {
+    let cfg = state.config.read().await.clone();
+    state
+        .session
+        .start_game(&cfg)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn start_proxy_only(state: State<'_, Arc<AppState>>) -> Result<LaunchStateSnapshot, String> {
+    let cfg = state.config.read().await.clone();
+    state
+        .session
+        .start_proxy_only(&cfg)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn stop_session(state: State<'_, Arc<AppState>>) -> Result<LaunchStateSnapshot, String> {
+    Ok(state.session.stop_session().await)
+}
+
+#[tauri::command]
+fn get_ca_certificate_status(state: State<'_, Arc<AppState>>) -> CaStatus {
+    get_ca_status(&state.base_dir)
+}
+
+#[tauri::command]
+fn ensure_and_install_ca(state: State<'_, Arc<AppState>>, regenerate: bool) -> Result<CaStatus, String> {
+    let (cert_path, _) = if regenerate {
+        regenerate_ca_files(&state.base_dir).map_err(|e| e.to_string())?
+    } else {
+        ensure_ca_files(&state.base_dir).map_err(|e| e.to_string())?
+    };
+    install_ca_in_user_store(&cert_path).map_err(|e| e.to_string())?;
+    Ok(get_ca_status(&state.base_dir))
+}
+
+#[tauri::command]
+fn get_system_proxy_status(state: State<'_, Arc<AppState>>) -> Result<SystemProxyStatus, String> {
+    inspect_system_proxy(&state.base_dir, &WindowsSystemProxyBackend).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn emergency_reset_proxy(state: State<'_, Arc<AppState>>) -> Result<SystemProxyStatus, String> {
+    let _ = state.session.stop_session().await;
+    restore_system_proxy_from_backup(&state.base_dir, &WindowsSystemProxyBackend)
+        .map_err(|e| e.to_string())?;
+    inspect_system_proxy(&state.base_dir, &WindowsSystemProxyBackend).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_srtools_relay_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<SrToolsRelayStatus, String> {
+    Ok(state.srtools_relay.status().await)
+}
+
+#[tauri::command]
+async fn start_srtools_relay(
+    state: State<'_, Arc<AppState>>,
+) -> Result<SrToolsRelayStatus, String> {
+    let cfg = state.config.read().await.clone();
+    let target = cfg.resolve_server_base_url();
+    state
+        .srtools_relay
+        .start(cfg.srtools_relay_port, &target)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn stop_srtools_relay(
+    state: State<'_, Arc<AppState>>,
+) -> Result<SrToolsRelayStatus, String> {
+    Ok(state.srtools_relay.stop().await)
+}
+
+#[tauri::command]
+async fn fetch_platform_status() -> Result<StatusSnapshot, String> {
+    fetch_status_default().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_latest_release() -> Result<LatestReleaseSnapshot, String> {
+    fetch_latest_release_default()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_news(
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    lang: String,
+) -> Result<Vec<NewsArticle>, String> {
+    state
+        .news
+        .fetch_news(&source, &lang)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_news_image(
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    article_id: String,
+) -> Result<Option<String>, String> {
+    state
+        .news
+        .get_article_image(&source, &article_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_news_article(
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    article_id: String,
+) -> Result<(), String> {
+    state
+        .news
+        .open_article(&source, &article_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let validated = validate_external_web_url(&url).map_err(|e| e.to_string())?;
+    open_validated_url(&validated).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn start_account_login(
+    state: State<'_, Arc<AppState>>,
+) -> Result<DeviceFlowStarted, String> {
+    let device_id = state.config.read().await.device_id.clone();
+    state
+        .account
+        .start_device_login(&device_id, APP_VERSION, true)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn poll_account_login(
+    state: State<'_, Arc<AppState>>,
+) -> Result<DevicePollResult, String> {
+    let result = state
+        .account
+        .poll_device_login()
+        .await
+        .map_err(|e| e.to_string())?;
+    if result.status == "approved" {
+        state.session.sync_launcher_token_from_vault();
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+async fn cancel_account_login(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.account.cancel_device_login().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_account_profile(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<AccountProfile>, String> {
+    let profile = state
+        .account
+        .get_profile()
+        .await
+        .map_err(|e| e.to_string())?;
+    state.session.sync_launcher_token_from_vault();
+    Ok(profile)
+}
+
+#[tauri::command]
+async fn send_account_heartbeat(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<AccountProfile>, String> {
+    let profile = state.account.heartbeat().await.map_err(|e| e.to_string())?;
+    state.session.sync_launcher_token_from_vault();
+    Ok(profile)
+}
+
+#[tauri::command]
+async fn logout_account(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let res = state.account.logout().await.map_err(|e| e.to_string());
+    state.session.sync_launcher_token_from_vault();
+    res
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .try_init();
+
+    let base_dir = app_data_dir();
+    if let Err(err) = recover_stale_proxy_if_needed(&base_dir, &WindowsSystemProxyBackend) {
+        tracing::warn!("Could not check stale proxy backup on startup: {}", err);
+    }
+
+    let initial_config = load_config_from(&base_dir);
+    let session = Arc::new(SessionManager::new(base_dir.clone()));
+    session.set_allow_custom_token_target(initial_config.send_launcher_token_to_custom_server);
+    let app_state = Arc::new(AppState {
+        base_dir: base_dir.clone(),
+        config: RwLock::new(initial_config),
+        session: Arc::clone(&session),
+        srtools_relay: Arc::new(SrToolsRelayManager::default()),
+        news: Arc::new(NewsRegistry::default()),
+        account: Arc::new(AccountManager::new(base_dir)),
+    });
+
+    let cleanup_state = Arc::clone(&app_state);
+    let setup_state = Arc::clone(&app_state);
+
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(app_state)
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let emitter_session = Arc::clone(&setup_state.session);
+            tauri::async_runtime::spawn(async move {
+                emitter_session
+                    .set_emitter(Arc::new(move |snapshot| {
+                        let _ = handle.emit("launcher:state-changed", snapshot);
+                    }))
+                    .await;
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            reopen_as_admin,
+            get_config,
+            save_config,
+            get_launch_state,
+            launch_game,
+            start_proxy_only,
+            stop_session,
+            get_ca_certificate_status,
+            ensure_and_install_ca,
+            get_system_proxy_status,
+            emergency_reset_proxy,
+            get_srtools_relay_status,
+            start_srtools_relay,
+            stop_srtools_relay,
+            fetch_platform_status,
+            fetch_latest_release,
+            fetch_news,
+            fetch_news_image,
+            open_news_article,
+            open_external_url,
+            start_account_login,
+            poll_account_login,
+            cancel_account_login,
+            get_account_profile,
+            send_account_heartbeat,
+            logout_account,
+        ]);
+
+    let app = builder
+        .build(tauri::generate_context!())
+        .expect("error while building BASSAPS Launcher");
+
+    app.run(move |_app_handle, event| {
+        if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
+            let state = Arc::clone(&cleanup_state);
+            state.session.emergency_restore_sync();
+            tauri::async_runtime::block_on(async move {
+                let _ = state.session.stop_session().await;
+                let _ = state.srtools_relay.stop().await;
+            });
+        }
+    });
+}

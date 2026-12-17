@@ -1,0 +1,42 @@
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+  overflow: hidden;
+  contain: strict;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity var(--motion-page, 320ms) var(--ease-standard, cubic-bezier(.2, 0, 0, 1));
+}
+
+.backdrop[data-ready='true'] {
+  opacity: 1;
+}
+
+.backdrop[data-dimmed='true'] {
+  opacity: 0;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  .backdrop,
+  .canvas {
+    display: none !important;
+  }
+}

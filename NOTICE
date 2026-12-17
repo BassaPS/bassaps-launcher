@@ -1,0 +1,44 @@
+BASSAPS Launcher
+Copyright (C) 2026 BASSAPS
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 of the License (see LICENSE).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+================================================================================
+Third-Party Attributions & Adapted Components
+================================================================================
+
+1. Grasscutters/Cultivation
+   Repository: https://github.com/Grasscutters/Cultivation
+   License: Apache License, Version 2.0 (full text in LICENSES/APACHE-2.0.txt)
+   Adapted components in `src-tauri/src/core/proxy.rs`, `src-tauri/src/core/process.rs`,
+   and `src-tauri/src/core/admin.rs`:
+   - Local HTTP/HTTPS MITM proxy architecture (hudsucker + rcgen)
+   - Local CA certificate generation and Windows user root CA store registration
+   - Windows registry system proxy enable/disable flow
+   - Game process launch, administrator elevation, and watcher loop
+
+   Modifications made by BASSAPS (per Apache License 2.0 Section 4(b)):
+   - Migrated to Tauri v2 and modern Rust crate versions (hudsucker 0.25, rcgen 0.14, http 1.x)
+   - Restricted proxy listener binding strictly to 127.0.0.1 with dynamic port (0) support
+   - Added prior Windows proxy setting snapshot, safe restoration on exit/signal/crash recovery
+   - Added graceful shutdown channel and structured connection state machine
+   - Configured target routing defaults for Honkai: Star Rail / BASSAPS
+   - Added strict login-POST-only X-Bassaps-Launcher-Token injection guarded by trusted hosts
+
+2. BASSAPS Design System & Bundled Assets (`public/bassaps/`)
+   Includes bundled fonts (Space Grotesk, Fredoka, M PLUS Rounded 1c, JetBrains Mono,
+   licensed under SIL Open Font License 1.1), Three.js (MIT), and Lucide Icons (ISC).
+   See `public/bassaps/licenses/` and `public/bassaps/licenses.txt` for full third-party
+   license notices.
+
+3. Rust & JavaScript Open-Source Dependencies
+   Tauri v2 (Apache-2.0 / MIT), React (MIT), Three.js (MIT), Lucide (ISC),
+   hudsucker (MIT / Apache-2.0), rcgen (MIT / Apache-2.0), axum (MIT),
+   reqwest (MIT / Apache-2.0), rustls (Apache-2.0 / ISC / MIT).
+   Exact pinned versions are recorded in `package-lock.json` and `src-tauri/Cargo.lock`.
