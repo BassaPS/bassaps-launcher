@@ -4,6 +4,18 @@ pub mod security;
 pub mod storage;
 
 use crate::core::admin::{is_elevated, reopen_self_as_admin};
+use crate::core::language_patch::{
+    apply_language_patch as run_apply_language_patch,
+    inspect_game_languages as run_inspect_game_languages,
+    set_game_audio_language as run_set_game_audio_language, ApplyLanguagePatchOptions,
+    GameLanguageStatus, LanguagePatchResult,
+};
+use crate::core::patcher::{
+    apply_game_patch as run_apply_game_patch, inspect_game_patch as run_inspect_game_patch,
+    list_backups as run_list_backups, restore_backup as run_restore_backup, ApplyPatchOptions,
+    BackupSummary, PatchApplyResult, PatchError, PatchInspection, PatchProgressEvent,
+    RestoreBackupResult,
+};
 use crate::core::process::{LaunchPhase, LaunchStateSnapshot, SessionManager};
 use crate::core::proxy::{
     ensure_ca_files, get_ca_status, inspect_system_proxy, install_ca_in_user_store,
@@ -313,6 +325,146 @@ async fn download_and_apply_update(
     Ok(())
 }
 
+async fn resolve_configured_game_dir(state: &Arc<AppState>) -> Result<PathBuf, String> {
+    let cfg = state.config.read().await;
+    let exe_str = cfg
+        .game_exe_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| PatchError::GameNotConfigured.to_string())?;
+    let exe_path = PathBuf::from(exe_str);
+    let game_dir = exe_path
+        .parent()
+        .ok_or_else(|| PatchError::GameNotConfigured.to_string())?
+        .to_path_buf();
+    if !game_dir.is_dir() {
+        return Err(PatchError::SourceNotFound(game_dir.to_string_lossy().to_string()).to_string());
+    }
+    Ok(game_dir)
+}
+
+async fn ensure_game_not_running(state: &Arc<AppState>) -> Result<(), String> {
+    let launch = state.session.snapshot().await;
+    if launch.phase == LaunchPhase::GameRunning || launch.phase == LaunchPhase::Preparing {
+        return Err(PatchError::GameRunning.to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn inspect_game_patch(
+    state: State<'_, Arc<AppState>>,
+    patch_source: String,
+) -> Result<PatchInspection, String> {
+    let game_dir = resolve_configured_game_dir(&state).await?;
+    let source = PathBuf::from(patch_source);
+    tokio::task::spawn_blocking(move || run_inspect_game_patch(&game_dir, &source))
+        .await
+        .map_err(|e| format!("patch inspect worker failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn apply_game_patch(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    patch_source: String,
+    options: ApplyPatchOptions,
+) -> Result<PatchApplyResult, String> {
+    ensure_game_not_running(&state).await?;
+    let game_dir = resolve_configured_game_dir(&state).await?;
+    let backup_dir = state.base_dir.join("backups");
+    let source = PathBuf::from(patch_source);
+
+    let progress_app = app.clone();
+    let cb: Arc<dyn Fn(PatchProgressEvent) + Send + Sync> = Arc::new(move |ev| {
+        let _ = progress_app.emit("launcher:patch-progress", ev);
+    });
+
+    tokio::task::spawn_blocking(move || {
+        run_apply_game_patch(&game_dir, &backup_dir, &source, &options, Some(cb))
+    })
+    .await
+    .map_err(|e| format!("patch apply worker failed: {e}"))?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_patch_backups(
+    state: State<'_, Arc<AppState>>,
+    kind: Option<String>,
+) -> Result<Vec<BackupSummary>, String> {
+    let backup_dir = state.base_dir.join("backups");
+    Ok(run_list_backups(&backup_dir, kind.as_deref()))
+}
+
+#[tauri::command]
+async fn restore_patch_backup(
+    state: State<'_, Arc<AppState>>,
+    backup_id: String,
+) -> Result<RestoreBackupResult, String> {
+    ensure_game_not_running(&state).await?;
+    let game_dir = resolve_configured_game_dir(&state).await?;
+    let backup_dir = state.base_dir.join("backups");
+    tokio::task::spawn_blocking(move || run_restore_backup(&backup_dir, &backup_id, &game_dir))
+        .await
+        .map_err(|e| format!("backup restore worker failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn inspect_game_languages(
+    state: State<'_, Arc<AppState>>,
+) -> Result<GameLanguageStatus, String> {
+    let game_dir = resolve_configured_game_dir(&state).await?;
+    let backup_dir = state.base_dir.join("backups");
+    tokio::task::spawn_blocking(move || run_inspect_game_languages(&game_dir, &backup_dir))
+        .await
+        .map_err(|e| format!("language inspect worker failed: {e}"))
+}
+
+#[tauri::command]
+async fn set_game_audio_language(
+    state: State<'_, Arc<AppState>>,
+    language: String,
+) -> Result<GameLanguageStatus, String> {
+    ensure_game_not_running(&state).await?;
+    let game_dir = resolve_configured_game_dir(&state).await?;
+    let backup_dir = state.base_dir.join("backups");
+    tokio::task::spawn_blocking(move || {
+        run_set_game_audio_language(&game_dir, &backup_dir, &language)
+    })
+    .await
+    .map_err(|e| format!("language switch worker failed: {e}"))?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn apply_language_patch(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    patch_source: String,
+    options: ApplyLanguagePatchOptions,
+) -> Result<LanguagePatchResult, String> {
+    ensure_game_not_running(&state).await?;
+    let game_dir = resolve_configured_game_dir(&state).await?;
+    let backup_dir = state.base_dir.join("backups");
+    let source = PathBuf::from(patch_source);
+
+    let progress_app = app.clone();
+    let cb: Arc<dyn Fn(PatchProgressEvent) + Send + Sync> = Arc::new(move |ev| {
+        let _ = progress_app.emit("launcher:patch-progress", ev);
+    });
+
+    tokio::task::spawn_blocking(move || {
+        run_apply_language_patch(&game_dir, &backup_dir, &source, &options, Some(cb))
+    })
+    .await
+    .map_err(|e| format!("language patch worker failed: {e}"))?
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn fetch_news(
     state: State<'_, Arc<AppState>>,
@@ -485,6 +637,13 @@ pub fn run() {
             fetch_latest_release,
             check_for_update,
             download_and_apply_update,
+            inspect_game_patch,
+            apply_game_patch,
+            list_patch_backups,
+            restore_patch_backup,
+            inspect_game_languages,
+            set_game_audio_language,
+            apply_language_patch,
             fetch_news,
             fetch_news_image,
             open_news_article,

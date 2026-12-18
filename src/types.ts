@@ -192,7 +192,114 @@ export interface AppInfo {
   isElevated: boolean;
 }
 
-export type PageId = 'home' | 'catalog' | 'news' | 'guide' | 'tools' | 'about';
+export interface HDiffMeta {
+  diffFormat: string;
+  isDirectory: boolean;
+  compression: string;
+  checksum: string;
+  oldSize: number;
+  newSize: number;
+  oldFileCount: number | null;
+  newFileCount: number | null;
+}
+
+export interface PatchInspection {
+  format: string;
+  sourcePath: string;
+  gameDir: string;
+  filesToAdd: number;
+  filesToPatch: number;
+  filesToDelete: number;
+  missingTargets: string[];
+  availableVersionTags: string[];
+  detectedVersionTag: string | null;
+  diffMeta: HDiffMeta | null;
+  sampleTargets: string[];
+  warnings: string[];
+}
+
+export interface ApplyPatchOptions {
+  targetRelativePath: string | null;
+  versionTag: string | null;
+  createBackup: boolean;
+  verifyMd5: boolean;
+  cleanupDeleteFiles: boolean;
+}
+
+export interface PatchProgressEvent {
+  stage: string;
+  current: number;
+  total: number;
+  percent: number;
+  currentFile: string | null;
+  message: string;
+}
+
+export interface PatchApplyResult {
+  format: string;
+  filesAdded: number;
+  filesPatched: number;
+  filesDeleted: number;
+  backupId: string | null;
+  warnings: string[];
+}
+
+export interface BackupSummary {
+  id: string;
+  kind: string;
+  label: string;
+  createdAt: string;
+  fileCount: number;
+  skippedLargeCount: number;
+}
+
+export interface RestoreBackupResult {
+  backupId: string;
+  restoredFiles: number;
+  removedAddedFiles: number;
+}
+
+export interface VoicePackInfo {
+  code: string;
+  canonicalName: string;
+  installed: boolean;
+  active: boolean;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface DesignDataLangInfo {
+  code: string;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface GameLanguageStatus {
+  gameDir: string;
+  activeAudioLang: string | null;
+  registeredAudioLangs: string[];
+  voicePacks: VoicePackInfo[];
+  designDataLangs: DesignDataLangInfo[];
+  backups: BackupSummary[];
+}
+
+export interface ApplyLanguagePatchOptions {
+  targetLanguage: string | null;
+  mode: 'auto' | 'voice_pack' | 'design_data';
+  createBackup: boolean;
+  activateAudioLanguage: boolean;
+}
+
+export interface LanguagePatchResult {
+  modeApplied: string;
+  filesInstalled: number;
+  filesPatched: number;
+  backupId: string | null;
+  activeAudioLang: string | null;
+  warnings: string[];
+}
+
+export type PageId = 'home' | 'catalog' | 'patches' | 'news' | 'guide' | 'tools' | 'about';
 
 declare global {
   interface Window {

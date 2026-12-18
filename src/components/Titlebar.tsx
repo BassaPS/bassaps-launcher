@@ -108,7 +108,7 @@ export function Titlebar({
           <strong className="bps-wordmark">
             BASS<b>APS</b>
           </strong>
-          <span className="bps-ver-pill">v{appInfo?.version?.split('-')[0] ?? '1.1.0'}</span>
+          <span className="bps-ver-pill">v{appInfo?.version?.split('-')[0] ?? '1.2.0'}</span>
         </div>
 
         {updateCheck?.updateAvailable && updateCheck.latestVersion && (

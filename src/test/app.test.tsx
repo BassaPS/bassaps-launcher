@@ -23,6 +23,14 @@ describe('BASSAPS Launcher UI shell', () => {
     fireEvent.change(cmdInput, { target: { value: '/stop' } });
     expect(screen.getByText(/制限対象コマンド/)).toBeInTheDocument();
 
+    // Navigate to Patches & Language Packs view and switch tabs
+    fireEvent.click(screen.getByRole('button', { name: /パッチ・言語/ }));
+    expect(screen.getByText('パッチ適用 ＆ 言語管理')).toBeInTheDocument();
+    expect(screen.getByText('パッチソースを選択')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /言語・ボイスパッチ/ }));
+    expect(await screen.findByText('ゲーム内ボイス言語')).toBeInTheDocument();
+    expect(screen.getByText('日本語ボイス')).toBeInTheDocument();
+
     // Navigate to Game Tools / SRTools view and verify Punklorde is primary
     fireEvent.click(screen.getByRole('button', { name: /ゲームツール/ }));
     expect(screen.getByText('SRTools ローカルリレー')).toBeInTheDocument();
@@ -38,10 +46,11 @@ describe('BASSAPS Launcher UI shell', () => {
     fireEvent.click(screen.getByRole('button', { name: /プレイガイド/ }));
     expect(screen.getByText('1. アカウントを準備する')).toBeInTheDocument();
 
-    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.1.0
+    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.2.0
     fireEvent.click(screen.getByRole('button', { name: /このアプリについて/ }));
     expect(screen.getAllByText(/GPL-3\.0/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/v1\.1\.0/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/v1\.2\.0/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/hdiffpatch-rs/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Grasscutters\/Cultivation/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/CyreneLauncher/i)).not.toBeInTheDocument();
 

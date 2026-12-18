@@ -254,7 +254,7 @@ fn build_download_client() -> Result<reqwest::Client, UpdateError> {
     reqwest::Client::builder()
         .redirect(redirect)
         .timeout(DOWNLOAD_TIMEOUT)
-        .user_agent("BASSAPS-Launcher/1.1")
+        .user_agent("BASSAPS-Launcher/1.2")
         .build()
         .map_err(|e| UpdateError::DownloadFailed(e.to_string()))
 }

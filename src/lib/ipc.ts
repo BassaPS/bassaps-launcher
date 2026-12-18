@@ -5,13 +5,22 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import type {
   AccountProfile,
   AppInfo,
+  ApplyLanguagePatchOptions,
+  ApplyPatchOptions,
+  BackupSummary,
   CaStatus,
   DeviceFlowStarted,
   DevicePollResult,
+  GameLanguageStatus,
+  LanguagePatchResult,
   LatestReleaseSnapshot,
   LauncherConfig,
   LaunchStateSnapshot,
   NewsArticle,
+  PatchApplyResult,
+  PatchInspection,
+  PatchProgressEvent,
+  RestoreBackupResult,
   SrToolsRelayStatus,
   StatusSnapshot,
   SystemProxyStatus,
@@ -62,7 +71,7 @@ export function resolveEffectiveServerUrl(config: LauncherConfig): string {
 export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
-      version: '1.1.0',
+      version: '1.2.0',
       platform: 'windows',
       arch: 'x86_64',
       dataDir: '%APPDATA%\\BASSAPS\\Launcher',
@@ -95,6 +104,134 @@ export async function pickGameExecutable(): Promise<string | null> {
     filters: [{ name: 'Windows Executable', extensions: ['exe'] }],
   });
   return typeof selected === 'string' ? selected : null;
+}
+
+export async function pickPatchFile(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const selected = await openDialog({
+    multiple: false,
+    directory: false,
+    filters: [
+      {
+        name: 'HDiff / LDiff / Archive',
+        extensions: ['zip', '7z', 'hdiff', 'ldiff', 'manifest'],
+      },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function pickPatchDirectory(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const selected = await openDialog({
+    multiple: false,
+    directory: true,
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function inspectGamePatch(patchSource: string): Promise<PatchInspection> {
+  if (!isTauriRuntime()) {
+    throw new Error('Desktop runtime is required to inspect patch packages.');
+  }
+  return invoke<PatchInspection>('inspect_game_patch', { patchSource });
+}
+
+export async function applyGamePatch(
+  patchSource: string,
+  options: ApplyPatchOptions,
+): Promise<PatchApplyResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Desktop runtime is required to apply game patches.');
+  }
+  return invoke<PatchApplyResult>('apply_game_patch', { patchSource, options });
+}
+
+export async function listPatchBackups(kind?: 'patch' | 'lang'): Promise<BackupSummary[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<BackupSummary[]>('list_patch_backups', { kind: kind ?? null });
+}
+
+export async function restorePatchBackup(backupId: string): Promise<RestoreBackupResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Desktop runtime is required to restore backups.');
+  }
+  return invoke<RestoreBackupResult>('restore_patch_backup', { backupId });
+}
+
+export async function inspectGameLanguages(): Promise<GameLanguageStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      gameDir: 'StarRail (Desktop preview)',
+      activeAudioLang: 'Japanese',
+      registeredAudioLangs: ['Japanese'],
+      voicePacks: [
+        {
+          code: 'jp',
+          canonicalName: 'Japanese',
+          installed: true,
+          active: true,
+          fileCount: 12,
+          totalBytes: 3_420_000_000,
+        },
+        {
+          code: 'en',
+          canonicalName: 'English',
+          installed: false,
+          active: false,
+          fileCount: 0,
+          totalBytes: 0,
+        },
+        {
+          code: 'cn',
+          canonicalName: 'Chinese',
+          installed: false,
+          active: false,
+          fileCount: 0,
+          totalBytes: 0,
+        },
+        {
+          code: 'kr',
+          canonicalName: 'Korean',
+          installed: false,
+          active: false,
+          fileCount: 0,
+          totalBytes: 0,
+        },
+      ],
+      designDataLangs: [
+        { code: 'jp', fileCount: 1, totalBytes: 8_400_000 },
+        { code: 'en', fileCount: 1, totalBytes: 8_100_000 },
+      ],
+      backups: [],
+    };
+  }
+  return invoke<GameLanguageStatus>('inspect_game_languages');
+}
+
+export async function setGameAudioLanguage(language: string): Promise<GameLanguageStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('Desktop runtime is required to switch game audio language.');
+  }
+  return invoke<GameLanguageStatus>('set_game_audio_language', { language });
+}
+
+export async function applyLanguagePatch(
+  patchSource: string,
+  options: ApplyLanguagePatchOptions,
+): Promise<LanguagePatchResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Desktop runtime is required to install language patches.');
+  }
+  return invoke<LanguagePatchResult>('apply_language_patch', { patchSource, options });
+}
+
+export async function listenPatchProgress(
+  handler: (event: PatchProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PatchProgressEvent>('launcher:patch-progress', (ev) => handler(ev.payload));
 }
 
 export async function getLaunchState(): Promise<LaunchStateSnapshot> {

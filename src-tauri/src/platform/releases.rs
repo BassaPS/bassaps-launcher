@@ -162,7 +162,7 @@ pub async fn fetch_latest_release_from_url(url: &str) -> Result<LatestReleaseSna
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(REQUEST_TIMEOUT)
-        .user_agent("BASSAPS-Launcher/1.1")
+        .user_agent("BASSAPS-Launcher/1.2")
         .build()
         .map_err(|e| ReleasesError::Http(e.to_string()))?;
 

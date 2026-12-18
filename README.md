@@ -85,8 +85,13 @@
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="docs/screenshots/home-collapsed-dark.png" alt="Collapsible Icon Sidebar" width="760" />
+    <td align="center" width="50%">
+      <img src="docs/screenshots/patches-dark.png" alt="HDiff/LDiff Patcher & Language Pack Manager" />
+      <br />
+      <strong>HDiff / LDiff / Sophon パッチ適用 ＆ 言語・ボイス管理</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/home-collapsed-dark.png" alt="Collapsible Icon Sidebar" />
       <br />
       <strong>アイコンのみ折りたたみ対応サイドバー ＆ Y2K ガラスタイトルバー</strong>
     </td>
@@ -104,7 +109,9 @@
 | **Account Portal ＆ Token 認証** | ブラウザ Device Flow ログインに対応し、Bearer トークンを Windows DPAPI（`credentials.bin`）で暗号化保管。ログイン済みの場合、リダイレクト先ログイン `POST` API 限定で `X-Bassaps-Launcher-Token` を自動付与。 |
 | **コマンド検索 ＆ 4.7.x ID 検索** | 4.7.x 準拠の 6,180 件（キャラ / 光円錐 / アイテム・素材 / 遺物 / 壁紙・アイコン / マップ / 敵）を日本語・英語・ID で即時検索。数量・Lv・凸・昇格を指定して `/give` 等をワンクリックコピー。サーバー設定系・アカウント管理系コマンドは安全のため検索対象外。 |
 | **SRTools ローカルリレー** | `127.0.0.1` 上の `axum` リレーで `/sr-tools`・`/sr-tools-export`・`/builds-only` 系のみを厳格に中継（CORS / Private Network Access 対応、それ以外のパスは `404`）。メインの外部ツールとして [SRTools (Punklorde)](https://srtools.punklorde.org/) を統合。 |
-| **SHA-256 検証付き自動更新** | 起動時および About 画面から Download Center / GitHub Releases の最新版を自動確認。`BassaPS/bassaps-launcher` 限定ダウンロード・必須 SHA-256 照合のうえ、NSIS インストーラーまたはポータブル ZIP の自動差し替え（失敗時ロールバック付き）に対応。 |
+| **HDiff / LDiff / Sophon パッチ適用** | 純 Rust（`hdiffpatch-rs` + `sevenz-rust2` + `zip` + `SophonPatchProto` デコーダ）で `.zip` / `.7z` 差分アーカイブ、`hdifffiles.txt` / `deletefiles.txt`、Sophon `ldiff` マニフェスト、単体 `.hdiff` / `.ldiff` / `HDIFF19` を外部バイナリなしで適用。パストラバーサル防御・MD5 検証・自動バックアップ＆1クリックロールバック対応。 |
+| **言語・ボイスパッチ管理** | `StarRail_Data` 内のボイスパック（日本語 / English / 中文 / 한국어）と `Persistent/DesignData` テキスト言語パックを自動検出し、アクティブ音声切替や `.zip` / `.7z` / フォルダ形式の言語・ボイスパッチ適用（ロールバック対応）を実行可能。 |
+| **SHA-256 検証付き自動更新** | 起動時（および待機時 6 時間ごと）・About 画面から Download Center / GitHub Releases の最新版を自動確認。リリースノート表示・更新方式（NSIS インストーラー / ポータブル ZIP）切替・必須 SHA-256 照合・失敗時ロールバックに対応。 |
 | **お知らせ・稼働状況・共通導線** | BASSAPS 運営告知・HoYoLAB 公式スターレイルお知らせ（検証済み画像プロキシ）、Service Status、Download Center 最新版確認、日本語/英語切替、ライト/ダーク/OS 連動テーマを統合。 |
 
 ---
@@ -285,7 +292,7 @@ bassaps-launcher/
 └── src-tauri/
     ├── app.manifest             # Windows UAC requireAdministrator マニフェスト（release 限定）
     └── src/
-        ├── core/                # proxy.rs (Cultivation 由来), process.rs, admin.rs, srtools_relay.rs
+        ├── core/                # proxy.rs (Cultivation 由来), process.rs, admin.rs, srtools_relay.rs, patcher.rs, language_patch.rs
         ├── platform/            # account.rs, news.rs (BASSAPS + HoYoLAB), releases.rs, status.rs, updater.rs
         ├── security/            # link_policy.rs (厳格 HTTPS 許可リスト)
         └── storage/             # config.rs (アトミック JSON), vault.rs (Windows DPAPI)
@@ -300,4 +307,4 @@ bassaps-launcher/
 - **BASSAPS Launcher**: **GNU General Public License v3.0 (`GPL-3.0-only`)** — 詳細は [LICENSE](LICENSE) をご確認ください。
 - **コア接続コンポーネント**: [Grasscutters/Cultivation](https://github.com/Grasscutters/Cultivation)（**Apache License 2.0**）の MITM プロキシ・CA・システムプロキシ・起動制御アーキテクチャを引用・強化しています。著作権表記・変更内容の記録・ライセンス全文は [NOTICE](NOTICE) および [LICENSES/APACHE-2.0.txt](LICENSES/APACHE-2.0.txt) をご確認ください。
 - **関連リポジトリ**: [BassaPS/LunarCore-Open](https://github.com/BassaPS/LunarCore-Open)（BASSAPS 本番サーバー対応ソースコード・GNU AGPL-3.0）
-- **主な使用ライブラリ**: Tauri v2, React 19, Three.js, Lucide Icons, `hudsucker`, `rcgen`, `axum`, `reqwest`, `rustls`（同梱フォントは SIL OFL 1.1、詳細は `public/bassaps/licenses/` を参照）
+- **主な使用ライブラリ**: Tauri v2, React 19, Three.js, Lucide Icons, `hudsucker`, `rcgen`, `axum`, `reqwest`, `rustls`, `TwintailTeam/hdiffpatch-rs` (`sisong/HDiffPatch` MIT), `sevenz-rust2` (`Apache-2.0`), `zstd`（同梱フォントは SIL OFL 1.1、詳細は `public/bassaps/licenses/` を参照）

@@ -55,6 +55,7 @@ export function AboutPage({
   const [updating, setUpdating] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [preferredMode, setPreferredMode] = useState<'auto' | 'installer' | 'portable_zip'>('auto');
 
   const loadRelease = useCallback(async () => {
     setLoadingRelease(true);
@@ -124,7 +125,13 @@ export function AboutPage({
       message: t('aboutUpdateRunning'),
     });
     try {
-      await downloadAndApplyUpdate();
+      const preferInstaller =
+        preferredMode === 'installer'
+          ? true
+          : preferredMode === 'portable_zip'
+            ? false
+            : undefined;
+      await downloadAndApplyUpdate(preferInstaller);
     } catch (err) {
       setUpdateError(err instanceof Error ? err.message : String(err));
       setUpdating(false);
@@ -134,7 +141,16 @@ export function AboutPage({
   const freshness = release ? evaluateReleaseFreshness(release) : null;
   const isGameRunning =
     launchState.phase === 'game_running' || launchState.phase === 'preparing';
-  const selectedAsset = updateCheck?.selectedAsset ?? release?.recommendedAsset ?? null;
+  const effectiveKind =
+    preferredMode === 'auto' ? (updateCheck?.updateKind ?? null) : preferredMode;
+  const selectedAsset =
+    effectiveKind === 'installer'
+      ? (updateCheck?.installerAsset ?? release?.installerAsset ?? updateCheck?.selectedAsset ?? null)
+      : effectiveKind === 'portable_zip'
+        ? (updateCheck?.portableAsset ?? release?.recommendedAsset ?? updateCheck?.selectedAsset ?? null)
+        : (updateCheck?.selectedAsset ?? release?.recommendedAsset ?? null);
+  const hasBothUpdateModes = Boolean(updateCheck?.installerAsset && updateCheck?.portableAsset);
+  const releaseNotes = updateCheck?.releaseNotes ?? release?.latest?.body ?? null;
   const canAutoUpdate = Boolean(
     updateCheck?.updateAvailable && selectedAsset?.digest && !isGameRunning,
   );
@@ -180,7 +196,7 @@ export function AboutPage({
         <div className="bps-version-grid">
           <div className="bps-version-tile">
             <span className="bps-system">{t('aboutInstalledVersion')}</span>
-            <strong className="bassaps-version">v{appInfo?.version ?? '1.1.0'}</strong>
+            <strong className="bassaps-version">v{appInfo?.version ?? '1.2.0'}</strong>
             <small className="bps-mono bps-muted">
               {appInfo ? `${appInfo.platform} / ${appInfo.arch}` : 'windows / x86_64'}
             </small>
@@ -199,9 +215,9 @@ export function AboutPage({
                 {selectedAsset && (
                   <small className="bps-mono bps-muted">
                     {selectedAsset.name} ({formatBytes(selectedAsset.size)})
-                    {updateCheck?.updateKind
+                    {effectiveKind
                       ? ` · ${
-                          updateCheck.updateKind === 'installer'
+                          effectiveKind === 'installer'
                             ? t('aboutUpdateModeInstaller')
                             : t('aboutUpdateModeZip')
                         }`
@@ -246,6 +262,37 @@ export function AboutPage({
           <div className="bps-feedback is-error" role="alert">
             {updateError}
           </div>
+        )}
+
+        {updateCheck?.updateAvailable && hasBothUpdateModes && (
+          <div className="bps-update-mode-row">
+            <span className="bps-system">{t('aboutUpdateModeLabel')}</span>
+            <div className="bps-filter-pills" role="group" aria-label={t('aboutUpdateModeLabel')}>
+              <button
+                type="button"
+                className={`bps-filter-pill ${effectiveKind === 'installer' ? 'is-active' : ''}`}
+                disabled={updating}
+                onClick={() => setPreferredMode('installer')}
+              >
+                {t('aboutUpdateModeInstaller')}
+              </button>
+              <button
+                type="button"
+                className={`bps-filter-pill ${effectiveKind === 'portable_zip' ? 'is-active' : ''}`}
+                disabled={updating}
+                onClick={() => setPreferredMode('portable_zip')}
+              >
+                {t('aboutUpdateModeZip')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {releaseNotes && (
+          <details className="bps-release-notes">
+            <summary>{t('aboutUpdateNotes')}</summary>
+            <pre>{releaseNotes}</pre>
+          </details>
         )}
 
         <p className="bps-muted">{t('aboutReleaseUpToDate')}</p>
@@ -342,6 +389,9 @@ export function AboutPage({
           </li>
           <li>
             <strong>Tauri v2 / hudsucker / rcgen / Three.js / React / Lucide</strong> — Apache-2.0 / MIT
+          </li>
+          <li>
+            <strong>TwintailTeam/hdiffpatch-rs (sisong/HDiffPatch) / sevenz-rust2 / zstd</strong> — MIT / Apache-2.0 (Pure-Rust HDiff / LDiff / 7z patch engine)
           </li>
           <li>
             <strong>BASSAPS Design System Fonts</strong> — Space Grotesk, Fredoka, M PLUS Rounded 1c, JetBrains Mono (SIL OFL 1.1)

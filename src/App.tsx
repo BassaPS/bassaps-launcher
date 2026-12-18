@@ -30,6 +30,7 @@ import { CatalogPage } from './pages/CatalogPage';
 import { GuidePage } from './pages/GuidePage';
 import { HomePage } from './pages/HomePage';
 import { NewsPage } from './pages/NewsPage';
+import { PatchesPage } from './pages/PatchesPage';
 import { ToolsPage } from './pages/ToolsPage';
 import type {
   AccountProfile,
@@ -46,6 +47,7 @@ import type {
 } from './types';
 
 const HEARTBEAT_INTERVAL_MS = 4 * 60 * 1000; // 4 minutes per Register contract
+const AUTO_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours background re-check
 
 export function App() {
   const [page, setPage] = useState<PageId>('home');
@@ -128,6 +130,18 @@ export function App() {
     }, HEARTBEAT_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [profile]);
+
+  // Periodic 6-hour background update check when enabled and idle
+  useEffect(() => {
+    if (!config.autoCheckUpdates) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden || launchState.phase === 'game_running') return;
+      void checkForUpdate()
+        .then((res) => setUpdateCheck(res))
+        .catch(() => {});
+    }, AUTO_UPDATE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [config.autoCheckUpdates, launchState.phase]);
 
   const persistConfig = useCallback(
     async (next: LauncherConfig) => {
@@ -253,6 +267,15 @@ export function App() {
 
           {page === 'catalog' && (
             <CatalogPage t={t} language={config.language} profile={profile} />
+          )}
+
+          {page === 'patches' && (
+            <PatchesPage
+              t={t}
+              config={config}
+              launchState={launchState}
+              onPickExe={handlePickExe}
+            />
           )}
 
           {page === 'news' && <NewsPage t={t} language={config.language} />}

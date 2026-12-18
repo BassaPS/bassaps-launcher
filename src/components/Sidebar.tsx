@@ -8,6 +8,7 @@ import {
   Info,
   Megaphone,
   Newspaper,
+  PackagePlus,
   TerminalSquare,
   UserCheck,
   Wrench,
@@ -34,6 +35,7 @@ const NAV_ITEMS: ReadonlyArray<{
 }> = [
   { id: 'home', labelKey: 'navHome', sub: 'PLAY & HUB', icon: Home },
   { id: 'catalog', labelKey: 'navCatalog', sub: 'COMMANDS & ID', icon: TerminalSquare },
+  { id: 'patches', labelKey: 'navPatches', sub: 'PATCH & LANG', icon: PackagePlus },
   { id: 'news', labelKey: 'navNews', sub: 'UPDATES', icon: Newspaper },
   { id: 'guide', labelKey: 'navGuide', sub: 'CHECKLIST', icon: BookOpen },
   { id: 'tools', labelKey: 'navTools', sub: 'SRTOOLS', icon: Wrench },
