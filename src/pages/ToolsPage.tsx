@@ -14,19 +14,32 @@ interface ToolsPageProps {
 
 const EXTERNAL_TOOLS = [
   {
+    name: 'SRTools (Punklorde)',
+    url: 'https://srtools.punklorde.org/',
+    descJa: '推奨・メイン：BASSAPS サーバー標準対応のビルドエディタ ＆ JSON インポート／エクスポート',
+    descEn: 'Recommended primary SRTools build editor & JSON import/export',
+    primary: true,
+  },
+  {
     name: 'Firefly SRTools',
     url: 'https://srtools.neonteam.dev/',
-    desc: 'Build editor & JSON import/export (/sr-tools, /sr-tools-export)',
+    descJa: 'サブ・ビルドエディタ（/sr-tools, /sr-tools-export）',
+    descEn: 'Alternative build editor (/sr-tools, /sr-tools-export)',
+    primary: false,
   },
   {
     name: "Amazing's SRTools",
     url: 'https://srtools.pages.dev/',
-    desc: 'Alternative web SRTools frontend',
+    descJa: '代替 Web SRTools フロントエンド',
+    descEn: 'Alternative web SRTools frontend',
+    primary: false,
   },
   {
     name: 'Firefly SRAnalysis',
     url: 'https://sranalysis.neonteam.dev/',
-    desc: 'Battle & build analysis viewer',
+    descJa: '戦闘ログ ＆ ビルド解析ビューアー',
+    descEn: 'Battle & build analysis viewer',
+    primary: false,
   },
 ];
 
@@ -141,20 +154,30 @@ export function ToolsPage({
           </div>
         </div>
         <div className="bps-tool-quick-list">
-          {EXTERNAL_TOOLS.map((tool) => (
-            <button
-              key={tool.url}
-              type="button"
-              className="bps-tool-row"
-              onClick={() => void openExternalUrl(tool.url)}
-            >
-              <div className="bps-tool-meta">
-                <strong>{tool.name}</strong>
-                <small className="bps-muted">{tool.desc}</small>
-              </div>
-              <ExternalLink size={15} />
-            </button>
-          ))}
+          {EXTERNAL_TOOLS.map((tool) => {
+            const isEn = t('navHome') === 'Home';
+            return (
+              <button
+                key={tool.url}
+                type="button"
+                className={`bps-tool-row ${tool.primary ? 'is-primary' : ''}`}
+                onClick={() => void openExternalUrl(tool.url)}
+              >
+                <div className="bps-tool-meta">
+                  <div className="bps-tool-title-line">
+                    <strong>{tool.name}</strong>
+                    {tool.primary && (
+                      <span className="bps-tool-primary-badge">
+                        {isEn ? 'PRIMARY' : 'メイン'}
+                      </span>
+                    )}
+                  </div>
+                  <small className="bps-muted">{isEn ? tool.descEn : tool.descJa}</small>
+                </div>
+                <ExternalLink size={15} />
+              </button>
+            );
+          })}
         </div>
       </section>
     </div>

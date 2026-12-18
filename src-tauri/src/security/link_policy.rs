@@ -30,6 +30,7 @@ const ALLOWED_OFFICIAL_NEWS_HOSTS: &[&str] = &[
 ];
 
 const ALLOWED_TOOL_URLS: &[&str] = &[
+    "https://srtools.punklorde.org/",
     "https://srtools.neonteam.dev/",
     "https://srtools.pages.dev/",
     "https://sranalysis.neonteam.dev/",
@@ -58,13 +59,15 @@ pub fn validate_external_web_url(raw: &str) -> Result<String, LinkPolicyError> {
     }
 
     if host == "github.com" {
-        let path = parsed.path();
-        if path == "/BassaPS/bassaps-launcher"
-            || path.starts_with("/BassaPS/bassaps-launcher/")
-            || path == "/BassaPS/launcher"
-            || path.starts_with("/BassaPS/launcher/")
-            || path == "/Grasscutters/Cultivation"
-            || path.starts_with("/Grasscutters/Cultivation/")
+        let lower = parsed.path().to_ascii_lowercase();
+        if lower == "/bassaps/bassaps-launcher"
+            || lower.starts_with("/bassaps/bassaps-launcher/")
+            || lower == "/bassaps/launcher"
+            || lower.starts_with("/bassaps/launcher/")
+            || lower == "/bassaps/lunarcore-open"
+            || lower.starts_with("/bassaps/lunarcore-open/")
+            || lower == "/grasscutters/cultivation"
+            || lower.starts_with("/grasscutters/cultivation/")
         {
             return Ok(parsed.to_string());
         }
@@ -221,6 +224,8 @@ mod tests {
         assert!(validate_external_web_url("https://docs.bassaps.com/guide/getting-started").is_ok());
         assert!(validate_external_web_url("https://github.com/BassaPS/bassaps-launcher/releases").is_ok());
         assert!(validate_external_web_url("https://github.com/BassaPS/launcher/releases").is_ok());
+        assert!(validate_external_web_url("https://srtools.punklorde.org/").is_ok());
+        assert!(validate_external_web_url("https://srtools.punklorde.org").is_ok());
         assert!(validate_external_web_url("https://github.com/Grasscutters/Cultivation").is_ok());
         assert!(validate_external_web_url("https://discord.gg/qzV75FbKe").is_ok());
     }

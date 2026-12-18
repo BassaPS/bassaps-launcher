@@ -1,43 +1,77 @@
-import { ExternalLink, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import servicesSnapshot from '../config/services.snapshot.json';
 import {
+  checkForUpdate,
+  downloadAndApplyUpdate,
   emergencyResetProxy,
   fetchLatestRelease,
   getCaCertificateStatus,
   getSystemProxyStatus,
+  listenUpdateProgress,
   openExternalUrl,
 } from '../lib/ipc';
 import type { TranslationKey } from '../lib/i18n';
 import { evaluateReleaseFreshness, formatBytes } from '../lib/releases';
 import { formatJstTimestamp } from '../lib/status';
-import type { AppInfo, CaStatus, LatestReleaseSnapshot, SystemProxyStatus } from '../types';
+import type {
+  AppInfo,
+  CaStatus,
+  LatestReleaseSnapshot,
+  LaunchStateSnapshot,
+  SystemProxyStatus,
+  UpdateCheckResult,
+  UpdateProgressEvent,
+} from '../types';
 
 interface AboutPageProps {
   t: (key: TranslationKey) => string;
   appInfo: AppInfo | null;
+  launchState: LaunchStateSnapshot;
+  updateCheck: UpdateCheckResult | null;
+  onUpdateCheckChange: (result: UpdateCheckResult | null) => void;
 }
 
-export function AboutPage({ t, appInfo }: AboutPageProps) {
+export function AboutPage({
+  t,
+  appInfo,
+  launchState,
+  updateCheck,
+  onUpdateCheckChange,
+}: AboutPageProps) {
   const [release, setRelease] = useState<LatestReleaseSnapshot | null>(null);
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const [loadingRelease, setLoadingRelease] = useState(true);
   const [caStatus, setCaStatus] = useState<CaStatus | null>(null);
   const [proxyStatus, setProxyStatus] = useState<SystemProxyStatus | null>(null);
   const [resetBusy, setResetBusy] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   const loadRelease = useCallback(async () => {
     setLoadingRelease(true);
     setReleaseError(null);
     try {
-      const snap = await fetchLatestRelease();
+      const [snap, check] = await Promise.all([
+        fetchLatestRelease(),
+        checkForUpdate().catch(() => null),
+      ]);
       setRelease(snap);
+      if (check) onUpdateCheckChange(check);
     } catch (err) {
       setReleaseError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoadingRelease(false);
     }
-  }, []);
+  }, [onUpdateCheckChange]);
 
   const loadDiagnostics = useCallback(async () => {
     void getCaCertificateStatus().then(setCaStatus).catch(() => {});
@@ -49,6 +83,26 @@ export function AboutPage({ t, appInfo }: AboutPageProps) {
     void loadDiagnostics();
   }, [loadRelease, loadDiagnostics]);
 
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listenUpdateProgress((ev) => {
+      if (!active) return;
+      setUpdateProgress(ev);
+      if (ev.stage === 'error') {
+        setUpdateError(ev.message);
+        setUpdating(false);
+      }
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
   const handleEmergencyReset = async () => {
     setResetBusy(true);
     try {
@@ -59,7 +113,31 @@ export function AboutPage({ t, appInfo }: AboutPageProps) {
     }
   };
 
+  const handleAutoUpdate = async () => {
+    setUpdating(true);
+    setUpdateError(null);
+    setUpdateProgress({
+      stage: 'checking',
+      downloadedBytes: 0,
+      totalBytes: null,
+      percent: null,
+      message: t('aboutUpdateRunning'),
+    });
+    try {
+      await downloadAndApplyUpdate();
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+      setUpdating(false);
+    }
+  };
+
   const freshness = release ? evaluateReleaseFreshness(release) : null;
+  const isGameRunning =
+    launchState.phase === 'game_running' || launchState.phase === 'preparing';
+  const selectedAsset = updateCheck?.selectedAsset ?? release?.recommendedAsset ?? null;
+  const canAutoUpdate = Boolean(
+    updateCheck?.updateAvailable && selectedAsset?.digest && !isGameRunning,
+  );
 
   return (
     <div className="bassaps-page bps-page-stack">
@@ -70,14 +148,28 @@ export function AboutPage({ t, appInfo }: AboutPageProps) {
         </div>
       </div>
 
-      {/* Release comparison card */}
+      {/* Release comparison & Verified Auto-Updater card */}
       <section className="bassaps-panel bassaps-release bps-card">
         <div className="bps-card-header">
-          <h2 className="bps-card-title">{t('aboutLatestVersion')}</h2>
+          <div className="bps-title-with-icon">
+            <h2 className="bps-card-title">{t('aboutLatestVersion')}</h2>
+            {!releaseError &&
+              updateCheck?.latestVersion &&
+              (updateCheck.updateAvailable ? (
+                <span className="bps-status-pill status-degraded">
+                  {t('aboutUpdateAvailable')}
+                </span>
+              ) : (
+                <span className="bps-status-pill status-operational">
+                  <CheckCircle2 size={12} />
+                  <span>{t('aboutUpdateLatestOk')}</span>
+                </span>
+              ))}
+          </div>
           <button
             type="button"
             className="bps-ghost-btn"
-            disabled={loadingRelease}
+            disabled={loadingRelease || updating}
             onClick={() => void loadRelease()}
           >
             <RefreshCw size={14} className={loadingRelease ? 'bps-spin' : ''} />
@@ -88,7 +180,7 @@ export function AboutPage({ t, appInfo }: AboutPageProps) {
         <div className="bps-version-grid">
           <div className="bps-version-tile">
             <span className="bps-system">{t('aboutInstalledVersion')}</span>
-            <strong className="bassaps-version">v{appInfo?.version ?? '2.0.0-alpha.1'}</strong>
+            <strong className="bassaps-version">v{appInfo?.version ?? '1.1.0'}</strong>
             <small className="bps-mono bps-muted">
               {appInfo ? `${appInfo.platform} / ${appInfo.arch}` : 'windows / x86_64'}
             </small>
@@ -104,9 +196,16 @@ export function AboutPage({ t, appInfo }: AboutPageProps) {
                 <small className="bps-mono bps-muted">
                   {release.latest.tag} · {formatJstTimestamp(release.latest.publishedAt)}
                 </small>
-                {release.recommendedAsset && (
+                {selectedAsset && (
                   <small className="bps-mono bps-muted">
-                    {release.recommendedAsset.name} ({formatBytes(release.recommendedAsset.size)})
+                    {selectedAsset.name} ({formatBytes(selectedAsset.size)})
+                    {updateCheck?.updateKind
+                      ? ` · ${
+                          updateCheck.updateKind === 'installer'
+                            ? t('aboutUpdateModeInstaller')
+                            : t('aboutUpdateModeZip')
+                        }`
+                      : ''}
                   </small>
                 )}
               </>
@@ -119,12 +218,57 @@ export function AboutPage({ t, appInfo }: AboutPageProps) {
         {freshness === 'stale' && (
           <div className="bps-inline-alert">{t('aboutReleaseStale')}</div>
         )}
+        {updateCheck?.updateAvailable && isGameRunning && (
+          <div className="bps-inline-alert">{t('aboutUpdateGameBlocked')}</div>
+        )}
+        {updateCheck?.updateAvailable && selectedAsset && !selectedAsset.digest && (
+          <div className="bps-inline-alert">{t('aboutUpdateNoDigest')}</div>
+        )}
+
+        {updateProgress && updating && (
+          <div className="bps-update-progress" role="status" aria-live="polite">
+            <div className="bps-update-progress-head">
+              <span>{updateProgress.message}</span>
+              <span className="bps-mono">
+                {updateProgress.percent != null ? `${updateProgress.percent}%` : '...'}
+              </span>
+            </div>
+            <div className="bps-update-bar">
+              <div
+                className="bps-update-bar-fill"
+                style={{ width: `${updateProgress.percent ?? 25}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {updateError && (
+          <div className="bps-feedback is-error" role="alert">
+            {updateError}
+          </div>
+        )}
+
         <p className="bps-muted">{t('aboutReleaseUpToDate')}</p>
 
         <div className="bps-step-actions">
+          {updateCheck?.updateAvailable && (
+            <button
+              type="button"
+              className="btn btn-primary bps-btn-sm"
+              disabled={!canAutoUpdate || updating}
+              onClick={() => void handleAutoUpdate()}
+            >
+              <Download size={14} />
+              <span>{updating ? t('aboutUpdateRunning') : t('aboutUpdateNow')}</span>
+            </button>
+          )}
           <button
             type="button"
-            className="btn btn-primary bps-btn-sm"
+            className={
+              updateCheck?.updateAvailable
+                ? 'btn btn-outline bps-btn-sm'
+                : 'btn btn-primary bps-btn-sm'
+            }
             onClick={() => void openExternalUrl(servicesSnapshot.services.download.url)}
           >
             <span>{t('aboutOpenDownload')}</span>

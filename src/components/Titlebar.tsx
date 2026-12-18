@@ -1,4 +1,5 @@
 import {
+  Download,
   Monitor,
   Moon,
   PanelLeftClose,
@@ -18,6 +19,7 @@ import type {
   AppLanguage,
   LaunchStateSnapshot,
   ThemeMode,
+  UpdateCheckResult,
 } from '../types';
 
 interface TitlebarProps {
@@ -29,11 +31,13 @@ interface TitlebarProps {
   appInfo: AppInfo | null;
   activeEndpoint: string;
   launchState: LaunchStateSnapshot;
+  updateCheck: UpdateCheckResult | null;
   onThemeChange: (next: ThemeMode) => void;
   onLanguageChange: (next: AppLanguage) => void;
   onToggleSidebar: () => void;
   onOpenAccount: () => void;
   onOpenSettings: () => void;
+  onOpenUpdates: () => void;
 }
 
 export function resolveAccountDisplayName(profile: AccountProfile | null): string | null {
@@ -55,11 +59,13 @@ export function Titlebar({
   appInfo,
   activeEndpoint,
   launchState,
+  updateCheck,
   onThemeChange,
   onLanguageChange,
   onToggleSidebar,
   onOpenAccount,
   onOpenSettings,
+  onOpenUpdates,
 }: TitlebarProps) {
   const [maximized, setMaximized] = useState(false);
   const displayName = resolveAccountDisplayName(profile);
@@ -102,8 +108,22 @@ export function Titlebar({
           <strong className="bps-wordmark">
             BASS<b>APS</b>
           </strong>
-          <span className="bps-ver-pill">v{appInfo?.version?.split('-')[0] ?? '1.0.0'}</span>
+          <span className="bps-ver-pill">v{appInfo?.version?.split('-')[0] ?? '1.1.0'}</span>
         </div>
+
+        {updateCheck?.updateAvailable && updateCheck.latestVersion && (
+          <button
+            type="button"
+            className="bps-update-pill"
+            onClick={onOpenUpdates}
+            title={`${t('aboutUpdateAvailable')}: ${updateCheck.latestVersion}`}
+          >
+            <Download size={12} />
+            <span>
+              {t('updatePillLabel')} {updateCheck.latestVersion}
+            </span>
+          </button>
+        )}
 
         {appInfo &&
           (appInfo.isElevated ? (

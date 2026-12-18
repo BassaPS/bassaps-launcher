@@ -15,6 +15,8 @@ import type {
   SrToolsRelayStatus,
   StatusSnapshot,
   SystemProxyStatus,
+  UpdateCheckResult,
+  UpdateProgressEvent,
 } from '../types';
 
 export function isTauriRuntime(): boolean {
@@ -33,6 +35,7 @@ export const DEFAULT_CONFIG: LauncherConfig = {
   language: 'ja',
   sidebarCollapsed: false,
   sendLauncherTokenToCustomServer: false,
+  autoCheckUpdates: true,
   deviceId: 'preview-device',
 };
 
@@ -59,7 +62,7 @@ export function resolveEffectiveServerUrl(config: LauncherConfig): string {
 export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
-      version: '1.0.0',
+      version: '1.1.0',
       platform: 'windows',
       arch: 'x86_64',
       dataDir: '%APPDATA%\\BASSAPS\\Launcher',
@@ -192,6 +195,29 @@ export async function fetchLatestRelease(): Promise<LatestReleaseSnapshot> {
     throw new Error('Releases API requires desktop runtime.');
   }
   return invoke<LatestReleaseSnapshot>('fetch_latest_release');
+}
+
+export async function checkForUpdate(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Updater requires desktop runtime.');
+  }
+  return invoke<UpdateCheckResult>('check_for_update');
+}
+
+export async function downloadAndApplyUpdate(preferInstaller?: boolean): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error('Auto-update requires desktop runtime.');
+  }
+  await invoke<void>('download_and_apply_update', {
+    preferInstaller: preferInstaller ?? null,
+  });
+}
+
+export async function listenUpdateProgress(
+  handler: (event: UpdateProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<UpdateProgressEvent>('launcher:update-progress', (ev) => handler(ev.payload));
 }
 
 export async function fetchNews(

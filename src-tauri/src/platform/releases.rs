@@ -42,6 +42,7 @@ pub struct ReleaseInfo {
     pub published_at: String,
     pub prerelease: bool,
     pub url: String,
+    pub body: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +50,7 @@ pub struct ReleaseInfo {
 pub struct LatestReleaseSnapshot {
     pub latest: Option<ReleaseInfo>,
     pub recommended_asset: Option<ReleaseAssetInfo>,
+    pub installer_asset: Option<ReleaseAssetInfo>,
     pub recommended_asset_provided: bool,
     pub fetched_at: String,
     pub stale: bool,
@@ -77,6 +79,8 @@ struct RawRelease {
     prerelease: bool,
     url: String,
     #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
     assets: Vec<RawAsset>,
 }
 
@@ -96,12 +100,12 @@ fn validate_iso(raw: &str) -> Result<(), ReleasesError> {
     Ok(())
 }
 
-fn is_valid_github_release_url(raw: &str, expected_kind: &str) -> bool {
+pub(crate) fn is_valid_github_release_url(raw: &str, expected_kind: &str) -> bool {
     let Ok(parsed) = Url::parse(raw) else {
         return false;
     };
     if parsed.scheme() != "https"
-        || parsed.host_str() != Some("github.com")
+        || parsed.host_str().map(|h| h.to_ascii_lowercase()).as_deref() != Some("github.com")
         || parsed.port().is_some()
         || !parsed.username().is_empty()
         || parsed.password().is_some()
@@ -110,13 +114,34 @@ fn is_valid_github_release_url(raw: &str, expected_kind: &str) -> bool {
     {
         return false;
     }
-    let path = parsed.path();
+    let path_lower = parsed.path().to_ascii_lowercase();
+    let kind_lower = expected_kind.to_ascii_lowercase();
     let allowed_prefixes = [
-        format!("/BassaPS/bassaps-launcher/releases/{expected_kind}/"),
-        format!("/BassaPS/launcher/releases/{expected_kind}/"),
-        format!("/BassaPS/bassaPSLauncher/releases/{expected_kind}/"),
+        format!("/bassaps/bassaps-launcher/releases/{kind_lower}/"),
+        format!("/bassaps/launcher/releases/{kind_lower}/"),
+        format!("/bassaps/bassapslauncher/releases/{kind_lower}/"),
     ];
-    allowed_prefixes.iter().any(|p| path.starts_with(p))
+    allowed_prefixes.iter().any(|p| path_lower.starts_with(p))
+}
+
+pub(crate) fn is_primary_launcher_download_url(raw: &str) -> bool {
+    let Ok(parsed) = Url::parse(raw) else {
+        return false;
+    };
+    if parsed.scheme() != "https"
+        || parsed.host_str().map(|h| h.to_ascii_lowercase()).as_deref() != Some("github.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return false;
+    }
+    parsed
+        .path()
+        .to_ascii_lowercase()
+        .starts_with("/bassaps/bassaps-launcher/releases/download/")
 }
 
 fn sanitize_digest(digest: Option<String>) -> Option<String> {
@@ -137,7 +162,7 @@ pub async fn fetch_latest_release_from_url(url: &str) -> Result<LatestReleaseSna
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(REQUEST_TIMEOUT)
-        .user_agent("BASSAPS-Launcher/1.0")
+        .user_agent("BASSAPS-Launcher/1.1")
         .build()
         .map_err(|e| ReleasesError::Http(e.to_string()))?;
 
@@ -182,6 +207,7 @@ pub fn parse_and_validate_latest(bytes: &[u8]) -> Result<LatestReleaseSnapshot, 
         return Ok(LatestReleaseSnapshot {
             latest: None,
             recommended_asset: None,
+            installer_asset: None,
             recommended_asset_provided,
             fetched_at: raw.fetched_at,
             stale: raw.stale,
@@ -228,6 +254,30 @@ pub fn parse_and_validate_latest(bytes: &[u8]) -> Result<LatestReleaseSnapshot, 
         None => None,
     };
 
+    let installer_asset = rel
+        .assets
+        .iter()
+        .find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            (lower.ends_with("-setup.exe") || lower.ends_with(".msi"))
+                && is_valid_github_release_url(&a.url, "download")
+        })
+        .map(|a| ReleaseAssetInfo {
+            id: a.id,
+            name: a.name.clone(),
+            size: a.size,
+            url: a.url.clone(),
+            digest: sanitize_digest(a.digest.clone()),
+        });
+
+    let safe_body = rel.body.map(|b| {
+        if b.chars().count() > 8000 {
+            b.chars().take(8000).collect::<String>()
+        } else {
+            b
+        }
+    });
+
     Ok(LatestReleaseSnapshot {
         latest: Some(ReleaseInfo {
             id: rel.id,
@@ -237,8 +287,10 @@ pub fn parse_and_validate_latest(bytes: &[u8]) -> Result<LatestReleaseSnapshot, 
             published_at: rel.published_at,
             prerelease: rel.prerelease,
             url: rel.url,
+            body: safe_body,
         }),
         recommended_asset: recommended,
+        installer_asset,
         recommended_asset_provided,
         fetched_at: raw.fetched_at,
         stale: raw.stale,
@@ -288,6 +340,59 @@ mod tests {
         assert_eq!(parsed.latest.unwrap().tag, "v1.0.0");
         assert!(parsed.recommended_asset.is_some());
         assert!(!parsed.stale);
+    }
+
+    #[test]
+    fn detects_installer_asset_alongside_portable_zip() {
+        let json = br#"{
+          "latest": {
+            "id": 101,
+            "tag": "v1.1.0",
+            "name": "BASSAPS Launcher v1.1.0",
+            "version": "v1.1.0",
+            "publishedAt": "2026-12-18T10:00:00Z",
+            "body": "Auto-update & NSIS installer",
+            "prerelease": false,
+            "url": "https://github.com/BassaPS/bassaps-launcher/releases/tag/v1.1.0",
+            "assets": [
+              {
+                "id": 201,
+                "name": "BASSAPSLauncher-1.1.0-windows-x64.zip",
+                "size": 12000000,
+                "url": "https://github.com/BassaPS/bassaps-launcher/releases/download/v1.1.0/BASSAPSLauncher-1.1.0-windows-x64.zip",
+                "downloads": 0,
+                "digest": "sha256:8ff946f1865bbea37da9ec183abf1be7c0715ef5bd95e0e6736ee5f3ed30ea15"
+              },
+              {
+                "id": 202,
+                "name": "BASSAPSLauncher-1.1.0-windows-x64-setup.exe",
+                "size": 10500000,
+                "url": "https://github.com/BassaPS/bassaps-launcher/releases/download/v1.1.0/BASSAPSLauncher-1.1.0-windows-x64-setup.exe",
+                "downloads": 0,
+                "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+              }
+            ]
+          },
+          "recommendedAsset": {
+            "id": 201,
+            "name": "BASSAPSLauncher-1.1.0-windows-x64.zip",
+            "size": 12000000,
+            "url": "https://github.com/BassaPS/bassaps-launcher/releases/download/v1.1.0/BASSAPSLauncher-1.1.0-windows-x64.zip",
+            "downloads": 0,
+            "digest": "sha256:8ff946f1865bbea37da9ec183abf1be7c0715ef5bd95e0e6736ee5f3ed30ea15"
+          },
+          "fetchedAt": "2026-12-18T10:05:00Z",
+          "stale": false
+        }"#;
+        let parsed = parse_and_validate_latest(json).unwrap();
+        assert_eq!(
+            parsed.recommended_asset.as_ref().unwrap().name,
+            "BASSAPSLauncher-1.1.0-windows-x64.zip"
+        );
+        assert_eq!(
+            parsed.installer_asset.as_ref().unwrap().name,
+            "BASSAPSLauncher-1.1.0-windows-x64-setup.exe"
+        );
     }
 
     #[test]

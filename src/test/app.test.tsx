@@ -10,6 +10,7 @@ describe('BASSAPS Launcher UI shell', () => {
     expect(await screen.findByText('崩壊：スターレイル')).toBeInTheDocument();
     expect(screen.getAllByText('hsr.bassaps.com:21000').length).toBeGreaterThan(0);
     expect(screen.getByText('サービス稼働状況')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /SRTools \(Punklorde\)/ })).toBeInTheDocument();
 
     // Navigate to Command & ID Lookup view
     fireEvent.click(screen.getByRole('button', { name: 'コマンド・ID' }));
@@ -22,9 +23,11 @@ describe('BASSAPS Launcher UI shell', () => {
     fireEvent.change(cmdInput, { target: { value: '/stop' } });
     expect(screen.getByText(/制限対象コマンド/)).toBeInTheDocument();
 
-    // Navigate to Game Tools / SRTools view
+    // Navigate to Game Tools / SRTools view and verify Punklorde is primary
     fireEvent.click(screen.getByRole('button', { name: /ゲームツール/ }));
     expect(screen.getByText('SRTools ローカルリレー')).toBeInTheDocument();
+    expect(screen.getByText('SRTools (Punklorde)')).toBeInTheDocument();
+    expect(screen.getByText('メイン')).toBeInTheDocument();
 
     // Navigate to News view
     fireEvent.click(screen.getByRole('button', { name: /ニュース/ }));
@@ -35,15 +38,17 @@ describe('BASSAPS Launcher UI shell', () => {
     fireEvent.click(screen.getByRole('button', { name: /プレイガイド/ }));
     expect(screen.getByText('1. アカウントを準備する')).toBeInTheDocument();
 
-    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution
+    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.1.0
     fireEvent.click(screen.getByRole('button', { name: /このアプリについて/ }));
     expect(screen.getAllByText(/GPL-3\.0/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/v1\.1\.0/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Grasscutters\/Cultivation/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/CyreneLauncher/i)).not.toBeInTheDocument();
 
-    // Open Settings modal and switch preset
+    // Open Settings modal, verify auto-update checkbox, and switch preset
     fireEvent.click(screen.getByRole('button', { name: '設定' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('起動時にアップデートを自動確認する')).toBeChecked();
     const preset = screen.getByLabelText('サーバー接続先プリセット');
     fireEvent.change(preset, { target: { value: 'custom' } });
     expect(screen.getByLabelText('カスタムサーバー URL')).toBeInTheDocument();

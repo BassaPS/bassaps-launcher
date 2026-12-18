@@ -14,6 +14,7 @@ export interface LauncherConfig {
   language: AppLanguage;
   sidebarCollapsed: boolean;
   sendLauncherTokenToCustomServer: boolean;
+  autoCheckUpdates: boolean;
   deviceId: string;
 }
 
@@ -102,15 +103,48 @@ export interface ReleaseInfo {
   publishedAt: string;
   prerelease: boolean;
   url: string;
+  body?: string | null;
 }
 
 export interface LatestReleaseSnapshot {
   latest: ReleaseInfo | null;
   recommendedAsset: ReleaseAssetInfo | null;
+  installerAsset?: ReleaseAssetInfo | null;
   recommendedAssetProvided: boolean;
   fetchedAt: string;
   stale: boolean;
   checkedAt: string;
+}
+
+export interface UpdateCheckResult {
+  installedVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  releaseTag: string | null;
+  releaseName: string | null;
+  releaseUrl: string | null;
+  publishedAt: string | null;
+  releaseNotes: string | null;
+  updateKind: 'installer' | 'portable_zip' | null;
+  selectedAsset: ReleaseAssetInfo | null;
+  installerAsset: ReleaseAssetInfo | null;
+  portableAsset: ReleaseAssetInfo | null;
+  stale: boolean;
+}
+
+export interface UpdateProgressEvent {
+  stage:
+    | 'checking'
+    | 'downloading'
+    | 'verifying'
+    | 'extracting'
+    | 'applying'
+    | 'ready_to_restart'
+    | 'error';
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number | null;
+  message: string;
 }
 
 export interface NewsArticle {

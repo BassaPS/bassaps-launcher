@@ -489,7 +489,7 @@ mod tests {
         );
 
         let started = mgr
-            .start_device_login("dev-1", "2.0.0-alpha.1", false)
+            .start_device_login("dev-1", "1.1.0", false)
             .await
             .unwrap();
         assert_eq!(started.user_code, "ABCD1234EF56");

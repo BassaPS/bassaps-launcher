@@ -92,6 +92,18 @@ async fn handle_health(State(state): State<RelayAppState>) -> Response {
 }
 
 async fn handle_sr_tools_import(State(state): State<RelayAppState>, body: Bytes) -> Response {
+    handle_import_path(&state, "/sr-tools", body).await
+}
+
+async fn handle_builds_only_root(State(state): State<RelayAppState>, body: Bytes) -> Response {
+    handle_import_path(&state, "/builds-only", body).await
+}
+
+async fn handle_builds_only_import(State(state): State<RelayAppState>, body: Bytes) -> Response {
+    handle_import_path(&state, "/builds-only/sr-tools", body).await
+}
+
+async fn handle_import_path(state: &RelayAppState, path: &str, body: Bytes) -> Response {
     if body.len() > MAX_IMPORT_BYTES {
         return (
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -100,10 +112,29 @@ async fn handle_sr_tools_import(State(state): State<RelayAppState>, body: Bytes)
         )
             .into_response();
     }
-    forward_post(&state, "/sr-tools", body).await
+    forward_post(state, path, body).await
 }
 
 async fn handle_sr_tools_export(State(state): State<RelayAppState>, body: Bytes) -> Response {
+    handle_export_path(&state, "/sr-tools-export", body).await
+}
+
+async fn handle_sr_tools_export_slash(State(state): State<RelayAppState>, body: Bytes) -> Response {
+    handle_export_path(&state, "/sr-tools/export", body).await
+}
+
+async fn handle_builds_only_export(State(state): State<RelayAppState>, body: Bytes) -> Response {
+    handle_export_path(&state, "/builds-only/sr-tools-export", body).await
+}
+
+async fn handle_builds_only_export_slash(
+    State(state): State<RelayAppState>,
+    body: Bytes,
+) -> Response {
+    handle_export_path(&state, "/builds-only/sr-tools/export", body).await
+}
+
+async fn handle_export_path(state: &RelayAppState, path: &str, body: Bytes) -> Response {
     if body.len() > MAX_EXPORT_REQUEST_BYTES {
         return (
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -112,7 +143,7 @@ async fn handle_sr_tools_export(State(state): State<RelayAppState>, body: Bytes)
         )
             .into_response();
     }
-    forward_post(&state, "/sr-tools-export", body).await
+    forward_post(state, path, body).await
 }
 
 async fn forward_post(state: &RelayAppState, path: &str, body: Bytes) -> Response {
@@ -248,6 +279,30 @@ impl SrToolsRelayManager {
             .route(
                 "/sr-tools-export",
                 post(handle_sr_tools_export).options(handle_preflight),
+            )
+            .route(
+                "/sr-tools/export",
+                post(handle_sr_tools_export_slash).options(handle_preflight),
+            )
+            .route(
+                "/builds-only",
+                post(handle_builds_only_root).options(handle_preflight),
+            )
+            .route(
+                "/builds-only/",
+                post(handle_builds_only_root).options(handle_preflight),
+            )
+            .route(
+                "/builds-only/sr-tools",
+                post(handle_builds_only_import).options(handle_preflight),
+            )
+            .route(
+                "/builds-only/sr-tools-export",
+                post(handle_builds_only_export).options(handle_preflight),
+            )
+            .route(
+                "/builds-only/sr-tools/export",
+                post(handle_builds_only_export_slash).options(handle_preflight),
             )
             .with_state(app_state);
 

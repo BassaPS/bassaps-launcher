@@ -7,6 +7,7 @@ import { createTranslator } from './lib/i18n';
 import {
   DEFAULT_CONFIG,
   DEFAULT_LAUNCH_STATE,
+  checkForUpdate,
   getAccountProfile,
   getAppInfo,
   getCaCertificateStatus,
@@ -41,6 +42,7 @@ import type {
   ServiceStatusKind,
   SrToolsRelayStatus,
   ThemeMode,
+  UpdateCheckResult,
 } from './types';
 
 const HEARTBEAT_INTERVAL_MS = 4 * 60 * 1000; // 4 minutes per Register contract
@@ -61,6 +63,7 @@ export function App() {
   const [overallStatus, setOverallStatus] = useState<ServiceStatusKind>('unknown');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
 
   const t = useMemo(() => createTranslator(config.language), [config.language]);
   const activeEndpoint = useMemo(() => resolveEffectiveServerUrl(config), [config]);
@@ -92,6 +95,13 @@ export function App() {
         setProfile(user);
         applyTheme(loadedCfg.theme);
         document.documentElement.lang = loadedCfg.language;
+        if (loadedCfg.autoCheckUpdates) {
+          void checkForUpdate()
+            .then((res) => {
+              if (active) setUpdateCheck(res);
+            })
+            .catch(() => {});
+        }
       } catch {
         /* fallback defaults already populated */
       }
@@ -201,11 +211,13 @@ export function App() {
         appInfo={appInfo}
         activeEndpoint={activeEndpoint}
         launchState={launchState}
+        updateCheck={updateCheck}
         onThemeChange={handleThemeChange}
         onLanguageChange={handleLanguageChange}
         onToggleSidebar={handleToggleSidebar}
         onOpenAccount={() => setAccountOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenUpdates={() => setPage('about')}
       />
 
       <div className="bps-body">
@@ -268,7 +280,15 @@ export function App() {
             />
           )}
 
-          {page === 'about' && <AboutPage t={t} appInfo={appInfo} />}
+          {page === 'about' && (
+            <AboutPage
+              t={t}
+              appInfo={appInfo}
+              launchState={launchState}
+              updateCheck={updateCheck}
+              onUpdateCheckChange={setUpdateCheck}
+            />
+          )}
         </main>
       </div>
 

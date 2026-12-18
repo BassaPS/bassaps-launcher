@@ -249,7 +249,12 @@ export function HomePage({
             </div>
 
             <div className="bps-quick-relay-bar">
-              <code>{relayStatus.relayUrl ?? 'http://127.0.0.1:21080'}</code>
+              <code>
+                {relayStatus.relayUrl ??
+                  (config.srtoolsRelayPort > 0
+                    ? `http://127.0.0.1:${config.srtoolsRelayPort}`
+                    : 'http://127.0.0.1:<auto>')}
+              </code>
               <div className="bps-quick-relay-btns">
                 {relayStatus.relayUrl && (
                   <button
@@ -275,11 +280,11 @@ export function HomePage({
             <div className="bps-quick-links">
               <button
                 type="button"
-                className="bps-chip-link"
-                onClick={() => onNavigate('catalog')}
+                className="bps-chip-link is-featured"
+                onClick={() => void openExternalUrl('https://srtools.punklorde.org/')}
               >
-                <TerminalSquare size={12} />
-                <span>{t('homeCatalogCard')}</span>
+                <span>SRTools (Punklorde)</span>
+                <ExternalLink size={12} />
               </button>
               <button
                 type="button"
@@ -291,10 +296,10 @@ export function HomePage({
               <button
                 type="button"
                 className="bps-chip-link"
-                onClick={() => void openExternalUrl('https://srtools.neonteam.dev/')}
+                onClick={() => onNavigate('catalog')}
               >
-                <span>Firefly SRTools</span>
-                <ExternalLink size={12} />
+                <TerminalSquare size={12} />
+                <span>{t('homeCatalogCard')}</span>
               </button>
             </div>
           </section>

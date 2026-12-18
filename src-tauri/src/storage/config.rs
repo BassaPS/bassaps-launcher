@@ -72,6 +72,8 @@ pub struct LauncherConfig {
     pub sidebar_collapsed: bool,
     #[serde(default)]
     pub send_launcher_token_to_custom_server: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     #[serde(default = "generate_device_id")]
     pub device_id: String,
 }
@@ -92,6 +94,10 @@ fn default_srtools_relay_port() -> u16 {
     DEFAULT_SRTOOLS_RELAY_PORT
 }
 
+fn default_true() -> bool {
+    true
+}
+
 fn generate_device_id() -> String {
     Uuid::new_v4().to_string()
 }
@@ -110,6 +116,7 @@ impl Default for LauncherConfig {
             language: AppLanguage::Ja,
             sidebar_collapsed: false,
             send_launcher_token_to_custom_server: false,
+            auto_check_updates: true,
             device_id: generate_device_id(),
         }
     }

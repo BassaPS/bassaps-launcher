@@ -4,7 +4,7 @@ pub mod security;
 pub mod storage;
 
 use crate::core::admin::{is_elevated, reopen_self_as_admin};
-use crate::core::process::{LaunchStateSnapshot, SessionManager};
+use crate::core::process::{LaunchPhase, LaunchStateSnapshot, SessionManager};
 use crate::core::proxy::{
     ensure_ca_files, get_ca_status, inspect_system_proxy, install_ca_in_user_store,
     recover_stale_proxy_if_needed, regenerate_ca_files, restore_system_proxy_from_backup, CaStatus,
@@ -15,6 +15,10 @@ use crate::platform::account::{AccountManager, AccountProfile, DeviceFlowStarted
 use crate::platform::news::{NewsArticle, NewsRegistry};
 use crate::platform::releases::{fetch_latest_release_default, LatestReleaseSnapshot};
 use crate::platform::status::{fetch_status_default, StatusSnapshot};
+use crate::platform::updater::{
+    check_for_update as run_update_check, download_verified_asset, prepare_and_launch_update,
+    UpdateCheckResult, UpdateError, UpdateProgressEvent,
+};
 use crate::security::link_policy::{open_validated_url, validate_external_web_url};
 use crate::storage::config::{
     app_data_dir, load_config_from, save_config_atomic, LauncherConfig,
@@ -187,6 +191,129 @@ async fn fetch_latest_release() -> Result<LatestReleaseSnapshot, String> {
 }
 
 #[tauri::command]
+async fn check_for_update() -> Result<UpdateCheckResult, String> {
+    run_update_check(APP_VERSION)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn download_and_apply_update(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    prefer_installer: Option<bool>,
+) -> Result<(), String> {
+    let launch = state.session.snapshot().await;
+    if launch.phase == LaunchPhase::GameRunning || launch.phase == LaunchPhase::Preparing {
+        return Err(UpdateError::GameRunning.to_string());
+    }
+
+    let progress_app = app.clone();
+    let emit_progress: Arc<dyn Fn(UpdateProgressEvent) + Send + Sync> = Arc::new(move |ev| {
+        let _ = progress_app.emit("launcher:update-progress", ev);
+    });
+
+    emit_progress(UpdateProgressEvent {
+        stage: "checking".to_string(),
+        downloaded_bytes: 0,
+        total_bytes: None,
+        percent: None,
+        message: "Checking latest verified release...".to_string(),
+    });
+
+    let check = run_update_check(APP_VERSION)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let (kind, asset) = match prefer_installer {
+        Some(true) => match check.installer_asset.or(check.selected_asset) {
+            Some(a) => {
+                let k = if a.name.to_ascii_lowercase().ends_with(".zip") {
+                    "portable_zip"
+                } else {
+                    "installer"
+                };
+                (k.to_string(), a)
+            }
+            None => return Err(UpdateError::NoAsset.to_string()),
+        },
+        Some(false) => match check.portable_asset.or(check.selected_asset) {
+            Some(a) => {
+                let k = if a.name.to_ascii_lowercase().ends_with(".zip") {
+                    "portable_zip"
+                } else {
+                    "installer"
+                };
+                (k.to_string(), a)
+            }
+            None => return Err(UpdateError::NoAsset.to_string()),
+        },
+        None => match (check.update_kind, check.selected_asset) {
+            (Some(k), Some(a)) => (k, a),
+            _ => return Err(UpdateError::NoAsset.to_string()),
+        },
+    };
+
+    let digest = asset
+        .digest
+        .clone()
+        .ok_or_else(|| UpdateError::MissingDigest.to_string())?;
+
+    let verified_bytes =
+        download_verified_asset(&asset.url, &digest, true, Some(Arc::clone(&emit_progress)))
+            .await
+            .map_err(|e| {
+                emit_progress(UpdateProgressEvent {
+                    stage: "error".to_string(),
+                    downloaded_bytes: 0,
+                    total_bytes: None,
+                    percent: None,
+                    message: e.to_string(),
+                });
+                e.to_string()
+            })?;
+
+    // Stop local proxy and SRTools relay and restore system proxy cleanly before swap
+    let _ = state.session.stop_session().await;
+    let _ = state.srtools_relay.stop().await;
+
+    let tag = check.release_tag.as_deref().unwrap_or("latest");
+    prepare_and_launch_update(
+        tag,
+        &kind,
+        &asset.name,
+        &verified_bytes,
+        Some(Arc::clone(&emit_progress)),
+    )
+    .map_err(|e| {
+        emit_progress(UpdateProgressEvent {
+            stage: "error".to_string(),
+            downloaded_bytes: 0,
+            total_bytes: None,
+            percent: None,
+            message: e.to_string(),
+        });
+        e.to_string()
+    })?;
+
+    emit_progress(UpdateProgressEvent {
+        stage: "ready_to_restart".to_string(),
+        downloaded_bytes: verified_bytes.len() as u64,
+        total_bytes: Some(verified_bytes.len() as u64),
+        percent: Some(100),
+        message: "Restarting into updated version...".to_string(),
+    });
+
+    let exit_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        exit_handle.exit(0);
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
 async fn fetch_news(
     state: State<'_, Arc<AppState>>,
     source: String,
@@ -356,6 +483,8 @@ pub fn run() {
             stop_srtools_relay,
             fetch_platform_status,
             fetch_latest_release,
+            check_for_update,
+            download_and_apply_update,
             fetch_news,
             fetch_news_image,
             open_news_article,

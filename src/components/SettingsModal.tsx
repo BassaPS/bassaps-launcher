@@ -246,6 +246,15 @@ export function SettingsModal({ open, t, config, onClose, onSave }: SettingsModa
             </div>
           </div>
 
+          <label className="bps-checkbox-row">
+            <input
+              type="checkbox"
+              checked={draft.autoCheckUpdates}
+              onChange={(e) => setDraft({ ...draft, autoCheckUpdates: e.target.checked })}
+            />
+            <span>{t('settingsAutoCheckUpdates')}</span>
+          </label>
+
           <div className="bps-diag-box">
             <div className="bps-diag-row">
               <span>{t('settingsCaActions')}</span>

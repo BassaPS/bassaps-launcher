@@ -2,6 +2,17 @@
  * Strictly uses bassaps-design-system semantic tokens and bundled custom fonts.
  */
 
+:root {
+  --bps-surface-soft: color-mix(in srgb, var(--ds-surface), var(--ds-background) 38%);
+  --bps-glass-bg: color-mix(in srgb, var(--ds-surface), transparent 12%);
+}
+
+html:root.dark,
+html:root[data-theme='dark'] {
+  --bps-surface-soft: color-mix(in srgb, var(--ds-elevated), var(--ds-background) 30%);
+  --bps-glass-bg: color-mix(in srgb, var(--ds-surface), transparent 14%);
+}
+
 /* Fill missing weight 600 for M PLUS Rounded 1c so Japanese text never falls back to system fonts */
 @font-face {
   font-family: 'M PLUS Rounded 1c';
@@ -157,6 +168,40 @@ html:root[data-theme='dark'] .bps-wordmark b {
   background: var(--ds-elevated);
   color: var(--ds-muted);
   border: 1px solid color-mix(in srgb, var(--ds-border), transparent 30%);
+}
+
+@keyframes bps-update-glow {
+  0%,
+  100% {
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--brand-pink), transparent 62%);
+  }
+  50% {
+    box-shadow: 0 3px 16px color-mix(in srgb, var(--brand-pink), transparent 32%);
+  }
+}
+
+.bps-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--brand-pink), transparent 22%);
+  background: var(--gradient-brand);
+  color: var(--brand-light-text);
+  font-family: 'JetBrains Mono', 'M PLUS Rounded 1c', monospace !important;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: bps-update-glow 2.4s ease-in-out infinite;
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.bps-update-pill:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
 }
 
 .bps-elev-chip {
@@ -1157,6 +1202,21 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   background: var(--ds-elevated);
 }
 
+.bps-chip-link.is-featured {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--brand-pink), var(--ds-surface) 76%),
+    color-mix(in srgb, var(--brand-blue), var(--ds-surface) 82%)
+  );
+  border-color: color-mix(in srgb, var(--brand-pink), transparent 35%);
+  color: var(--ds-text);
+}
+
+.bps-chip-link.is-featured:hover {
+  border-color: var(--brand-pink);
+  transform: translateY(-1px);
+}
+
 .bps-shortcut-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1240,6 +1300,11 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.bps-card-header > :first-child {
+  flex: 1 1 240px;
+  min-width: 0;
 }
 
 .bps-card-header-right {
@@ -1384,6 +1449,8 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 4px 10px;
   border-radius: 999px;
   font-family: 'JetBrains Mono', 'M PLUS Rounded 1c', monospace;
@@ -1485,10 +1552,45 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   background: var(--ds-elevated);
 }
 
+.bps-tool-row.is-primary {
+  background: linear-gradient(
+    95deg,
+    color-mix(in srgb, var(--brand-pink), var(--ds-surface) 82%),
+    color-mix(in srgb, var(--brand-blue), var(--ds-surface) 86%)
+  );
+  border-color: color-mix(in srgb, var(--brand-pink), transparent 38%);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--brand-pink), transparent 86%);
+}
+
+.bps-tool-row.is-primary:hover {
+  border-color: var(--brand-pink);
+  transform: translateY(-1px);
+}
+
 .bps-tool-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+}
+
+.bps-tool-title-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bps-tool-primary-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+  color: var(--brand-light-text);
+  font-family: 'JetBrains Mono', 'M PLUS Rounded 1c', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
 }
 
 .bps-news-toolbar {
@@ -1806,6 +1908,14 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   cursor: pointer;
 }
 
+.bps-checkbox-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand-pink);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .bps-field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1903,6 +2013,49 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   background: var(--ds-error-surface);
   color: var(--ds-error);
   border: 1px solid var(--ds-error);
+}
+
+.bps-system {
+  font-family: 'JetBrains Mono', 'M PLUS Rounded 1c', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ds-muted);
+}
+
+.bps-update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--brand-pink), transparent 45%);
+  background: color-mix(in srgb, var(--brand-pink), var(--ds-surface) 90%);
+}
+
+.bps-update-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ds-text);
+}
+
+.bps-update-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ds-border), transparent 40%);
+  overflow: hidden;
+}
+
+.bps-update-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+  transition: width 220ms ease;
 }
 
 .bps-muted {

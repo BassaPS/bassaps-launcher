@@ -103,7 +103,8 @@
 | **接続先プリセット管理** | BASSAPS 標準（`http://hsr.bassaps.com:21000`）・ローカルサーバー・カスタム URL を `%APPDATA%\BASSAPS\Launcher\config.json` へアトミック保存。 |
 | **Account Portal ＆ Token 認証** | ブラウザ Device Flow ログインに対応し、Bearer トークンを Windows DPAPI（`credentials.bin`）で暗号化保管。ログイン済みの場合、リダイレクト先ログイン `POST` API 限定で `X-Bassaps-Launcher-Token` を自動付与。 |
 | **コマンド検索 ＆ 4.7.x ID 検索** | 4.7.x 準拠の 6,180 件（キャラ / 光円錐 / アイテム・素材 / 遺物 / 壁紙・アイコン / マップ / 敵）を日本語・英語・ID で即時検索。数量・Lv・凸・昇格を指定して `/give` 等をワンクリックコピー。サーバー設定系・アカウント管理系コマンドは安全のため検索対象外。 |
-| **SRTools ローカルリレー** | `127.0.0.1` 上の `axum` リレーで `/sr-tools` と `/sr-tools-export` のみを厳格に中継（CORS / Private Network Access 対応、それ以外のパスは `404`）。 |
+| **SRTools ローカルリレー** | `127.0.0.1` 上の `axum` リレーで `/sr-tools`・`/sr-tools-export`・`/builds-only` 系のみを厳格に中継（CORS / Private Network Access 対応、それ以外のパスは `404`）。メインの外部ツールとして [SRTools (Punklorde)](https://srtools.punklorde.org/) を統合。 |
+| **SHA-256 検証付き自動更新** | 起動時および About 画面から Download Center / GitHub Releases の最新版を自動確認。`BassaPS/bassaps-launcher` 限定ダウンロード・必須 SHA-256 照合のうえ、NSIS インストーラーまたはポータブル ZIP の自動差し替え（失敗時ロールバック付き）に対応。 |
 | **お知らせ・稼働状況・共通導線** | BASSAPS 運営告知・HoYoLAB 公式スターレイルお知らせ（検証済み画像プロキシ）、Service Status、Download Center 最新版確認、日本語/英語切替、ライト/ダーク/OS 連動テーマを統合。 |
 
 ---
@@ -147,10 +148,10 @@ flowchart TB
     Clients --> Vault
 
     Proxy -->|"Game domains + Login POST Token"| GameSrv
-    Relay -->|"/sr-tools, /sr-tools-export"| GameSrv
+    Relay -->|"/sr-tools, /sr-tools-export, /builds-only"| GameSrv
     Clients -->|"Device Flow & Notices"| Register
     Clients -->|"Status Snapshot"| Status
-    Clients -->|"Latest Release Check"| Download
+    Clients -->|"Latest Release & SHA-256 Auto-Update"| Download
     Clients -->|"Official HSR News & Images"| HoYoLAB
 ```
 
@@ -200,18 +201,26 @@ sequenceDiagram
 > [!IMPORTANT]
 > 本ランチャーは Windows x64 専用です。ローカル CA 証明書登録・システムプロキシ制御・ゲームクライアント起動のため、起動時に Windows の **管理者権限（UAC）** を要求します。
 
-1. [Download Center](https://download.bassaps.com/) または [GitHub Releases](https://github.com/BassaPS/bassaps-launcher/releases/latest) から `BASSAPSLauncher-<version>-windows-x64.zip` をダウンロードします。
+### インストーラー版（おすすめ）
+
+1. [Download Center](https://download.bassaps.com/) または [GitHub Releases](https://github.com/BassaPS/bassaps-launcher/releases/latest) から `BASSAPSLauncher-<version>-windows-x64-setup.exe` をダウンロードします。
+2. インストーラーを実行し、言語（日本語 / English）と GPL-3.0 ライセンスを確認してインストールします。
+3. スタートメニューまたはデスクトップから **BASSAPS Launcher** を起動し、UAC プロンプトを承認します。
+4. ランチャー内で `StarRail.exe` を選択し、初回のみローカル CA 証明書を登録してゲームを開始します。
+
+### ポータブル ZIP 版
+
+1. [GitHub Releases](https://github.com/BassaPS/bassaps-launcher/releases/latest) から `BASSAPSLauncher-<version>-windows-x64.zip` をダウンロードします。
 2. 必要に応じて PowerShell で `SHA256SUMS.txt` とハッシュを照合します：
    ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath .\BASSAPSLauncher-1.0.0-windows-x64.zip
+   Get-FileHash -Algorithm SHA256 -LiteralPath .\BASSAPSLauncher-1.1.0-windows-x64.zip
    ```
 3. ZIP 内のすべてのファイルを任意のフォルダーへ**完全に展開**します（ZIP 内から直接起動しないでください）。
 4. `BASSAPSLauncher.exe` を起動し、UAC プロンプトを確認のうえ承認します。
-5. ランチャー内で `StarRail.exe` を選択し、初回のみローカル CA 証明書を登録してゲームを開始します。
 
 > [!NOTE]
-> - ゲームクライアント本体・サーバーデータ・個人設定は配布 ZIP に含まれていません。
-> - 自動自己更新は無効化しています。アップデート時は新しい公開 ZIP から手動で置き換えてください。
+> - ゲームクライアント本体・サーバーデータ・個人設定はインストーラーおよび配布 ZIP に含まれていません。
+> - 新しいバージョンが公開されるとタイトルバーに更新バッジが表示され、About 画面から **SHA-256 検証付きの自動更新**（インストーラー起動またはポータブル ZIP 自動差し替え）を実行できます（自動確認は設定で ON/OFF 可能）。
 
 ---
 
@@ -224,6 +233,7 @@ sequenceDiagram
 | **ループバック限定バインド** | MITM プロキシおよび SRTools リレーは常に `127.0.0.1` のみにバインドし、LAN/外部へ公開しません。 |
 | **システムプロキシ自動復元** | 起動前の Windows プロキシ設定をスナップショット保存し、通常終了・異常終了・次回起動時のクラッシュリカバリで元の設定へ復元します。 |
 | **外部リンク & 画像検証** | すべての外部 URL・ニュース記事・画像取得は Rust 側で HTTPS 許可リスト・リダイレクト抑止・マジックバイト検証・サイズ上限を強制します。 |
+| **検証済み自動更新** | 更新ファイルのダウンロード元を `github.com/BassaPS/bassaps-launcher/releases/download/`（GitHub CDN HTTPS リダイレクトのみ）へ限定し、120 MiB 上限・必須 SHA-256 照合・Zip-Slip 防御・失敗時ロールバックを強制します。ゲーム実行中は更新をブロックします。 |
 | **コマンド検索の安全境界** | サーバー設定系・アカウント/権限管理系コマンドはランチャーのコマンド検索対象から恒久除外しています。 |
 
 ---
@@ -252,8 +262,8 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 Pop-Location
 
-# リリース版 EXE ビルド（requireAdministrator マニフェスト埋め込み）
-npm.cmd run tauri -- build --no-bundle
+# リリース版 EXE & Windows NSIS インストーラーをビルド（requireAdministrator マニフェスト埋め込み）
+npm.cmd run tauri -- build --bundles nsis
 ```
 
 <details>
@@ -276,7 +286,7 @@ bassaps-launcher/
     ├── app.manifest             # Windows UAC requireAdministrator マニフェスト（release 限定）
     └── src/
         ├── core/                # proxy.rs (Cultivation 由来), process.rs, admin.rs, srtools_relay.rs
-        ├── platform/            # account.rs, news.rs (BASSAPS + HoYoLAB), releases.rs, status.rs
+        ├── platform/            # account.rs, news.rs (BASSAPS + HoYoLAB), releases.rs, status.rs, updater.rs
         ├── security/            # link_policy.rs (厳格 HTTPS 許可リスト)
         └── storage/             # config.rs (アトミック JSON), vault.rs (Windows DPAPI)
 ```
