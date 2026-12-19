@@ -17,6 +17,7 @@ import type {
   LauncherConfig,
   LaunchStateSnapshot,
   NewsArticle,
+  NewsArticleDetail,
   PatchApplyResult,
   PatchInspection,
   PatchProgressEvent,
@@ -71,7 +72,7 @@ export function resolveEffectiveServerUrl(config: LauncherConfig): string {
 export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
-      version: '1.2.0',
+      version: '1.2.1',
       platform: 'windows',
       arch: 'x86_64',
       dataDir: '%APPDATA%\\BASSAPS\\Launcher',
@@ -371,6 +372,25 @@ export async function fetchNewsImage(
 ): Promise<string | null> {
   if (!isTauriRuntime()) return null;
   return invoke<string | null>('fetch_news_image', { source, articleId });
+}
+
+export async function fetchNewsDetail(
+  source: 'bassaps' | 'official',
+  articleId: string,
+  lang: 'ja' | 'en',
+): Promise<NewsArticleDetail> {
+  if (!isTauriRuntime()) {
+    throw new Error('Article preview requires desktop runtime.');
+  }
+  return invoke<NewsArticleDetail>('fetch_news_detail', { source, articleId, lang });
+}
+
+export async function fetchNewsInlineImage(
+  source: 'bassaps' | 'official',
+  imageKey: string,
+): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string | null>('fetch_news_inline_image', { source, imageKey });
 }
 
 export async function openNewsArticle(

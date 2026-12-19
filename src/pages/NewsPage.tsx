@@ -1,5 +1,6 @@
-import { ExternalLink, Pin, RefreshCw } from 'lucide-react';
+import { BookOpen, ExternalLink, Pin, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { NewsReaderModal } from '../components/NewsReaderModal';
 import { fetchNews, fetchNewsImage, openNewsArticle } from '../lib/ipc';
 import type { TranslationKey } from '../lib/i18n';
 import type { AppLanguage, NewsArticle } from '../types';
@@ -22,16 +23,18 @@ export function NewsPage({ t, language }: NewsPageProps) {
   const [kindFilter, setKindFilter] = useState<'all' | 'notice' | 'event' | 'info'>('all');
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [images, setImages] = useState<Record<string, string>>({});
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSelectedIndex(null);
     try {
       const list = await fetchNews(source, language);
       setArticles(list);
-      const withImg = list.filter((a) => a.hasImage).slice(0, 12);
+      const withImg = list.filter((a) => a.hasImage).slice(0, 16);
       for (const art of withImg) {
         const key = `${art.source}:${art.id}`;
         void fetchNewsImage(art.source, art.id)
@@ -60,11 +63,19 @@ export function NewsPage({ t, language }: NewsPageProps) {
     return articles.filter((a) => a.kind === kindFilter);
   }, [articles, source, kindFilter]);
 
-  const formatKind = (kind: string) => {
-    const found = KIND_LABELS[kind];
-    if (!found) return kind;
-    return language === 'en' ? found.en : found.ja;
-  };
+  const formatKind = useCallback(
+    (kind: string) => {
+      const found = KIND_LABELS[kind];
+      if (!found) return kind;
+      return language === 'en' ? found.en : found.ja;
+    },
+    [language],
+  );
+
+  const activeArticle =
+    selectedIndex !== null && selectedIndex >= 0 && selectedIndex < visibleArticles.length
+      ? visibleArticles[selectedIndex]
+      : null;
 
   return (
     <div className="bassaps-page bps-page-stack">
@@ -120,7 +131,10 @@ export function NewsPage({ t, language }: NewsPageProps) {
                 key={f.id}
                 type="button"
                 className={`bps-filter-pill ${kindFilter === f.id ? 'is-active' : ''}`}
-                onClick={() => setKindFilter(f.id)}
+                onClick={() => {
+                  setSelectedIndex(null);
+                  setKindFilter(f.id);
+                }}
               >
                 {language === 'en' ? f.en : f.ja}
               </button>
@@ -141,12 +155,13 @@ export function NewsPage({ t, language }: NewsPageProps) {
         </section>
       ) : (
         <div className="bps-news-grid">
-          {visibleArticles.map((article) => {
+          {visibleArticles.map((article, idx) => {
             const imgSrc = images[`${article.source}:${article.id}`];
             return (
               <article
                 key={`${article.source}:${article.id}`}
-                className="bassaps-panel bps-news-card"
+                className="bassaps-panel bps-news-card is-interactive"
+                onClick={() => setSelectedIndex(idx)}
               >
                 {imgSrc && (
                   <div className="bps-news-thumb">
@@ -164,21 +179,54 @@ export function NewsPage({ t, language }: NewsPageProps) {
                     <span className="bps-mono bps-muted">{article.time}</span>
                   </div>
                   <h3>{article.title}</h3>
-                  {article.intro && <p className="bps-muted">{article.intro}</p>}
-                  <button
-                    type="button"
-                    className="bps-ext-link"
-                    onClick={() => void openNewsArticle(article.source, article.id)}
-                  >
-                    <span>{t('newsOpenBrowser')}</span>
-                    <ExternalLink size={12} />
-                  </button>
+                  {article.intro && <p className="bps-muted bps-news-intro">{article.intro}</p>}
+                  <div className="bps-news-card-actions">
+                    <button
+                      type="button"
+                      className="bps-chip-link is-featured"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedIndex(idx);
+                      }}
+                    >
+                      <BookOpen size={12} />
+                      <span>{t('newsPreviewBtn')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="bps-ext-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void openNewsArticle(article.source, article.id);
+                      }}
+                    >
+                      <span>{t('newsOpenBrowser')}</span>
+                      <ExternalLink size={12} />
+                    </button>
+                  </div>
                 </div>
               </article>
             );
           })}
         </div>
       )}
+
+      <NewsReaderModal
+        article={activeArticle}
+        coverImage={activeArticle ? images[`${activeArticle.source}:${activeArticle.id}`] : undefined}
+        language={language}
+        t={t}
+        formatKind={formatKind}
+        hasPrev={selectedIndex !== null && selectedIndex > 0}
+        hasNext={selectedIndex !== null && selectedIndex < visibleArticles.length - 1}
+        onPrev={() => setSelectedIndex((prev) => (prev !== null && prev > 0 ? prev - 1 : prev))}
+        onNext={() =>
+          setSelectedIndex((prev) =>
+            prev !== null && prev < visibleArticles.length - 1 ? prev + 1 : prev,
+          )
+        }
+        onClose={() => setSelectedIndex(null)}
+      />
     </div>
   );
 }

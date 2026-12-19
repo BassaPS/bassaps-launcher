@@ -24,7 +24,7 @@ use crate::core::proxy::{
 };
 use crate::core::srtools_relay::{SrToolsRelayManager, SrToolsRelayStatus};
 use crate::platform::account::{AccountManager, AccountProfile, DeviceFlowStarted, DevicePollResult};
-use crate::platform::news::{NewsArticle, NewsRegistry};
+use crate::platform::news::{NewsArticle, NewsArticleDetail, NewsRegistry};
 use crate::platform::releases::{fetch_latest_release_default, LatestReleaseSnapshot};
 use crate::platform::status::{fetch_status_default, StatusSnapshot};
 use crate::platform::updater::{
@@ -492,6 +492,33 @@ async fn fetch_news_image(
 }
 
 #[tauri::command]
+async fn fetch_news_detail(
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    article_id: String,
+    lang: String,
+) -> Result<NewsArticleDetail, String> {
+    state
+        .news
+        .fetch_article_detail(&source, &article_id, &lang)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_news_inline_image(
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    image_key: String,
+) -> Result<Option<String>, String> {
+    state
+        .news
+        .get_inline_image(&source, &image_key)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn open_news_article(
     state: State<'_, Arc<AppState>>,
     source: String,
@@ -646,6 +673,8 @@ pub fn run() {
             apply_language_patch,
             fetch_news,
             fetch_news_image,
+            fetch_news_detail,
+            fetch_news_inline_image,
             open_news_article,
             open_external_url,
             start_account_login,

@@ -159,6 +159,28 @@ export interface NewsArticle {
   pinned: boolean;
 }
 
+export type ArticleBlock =
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'list'; ordered: boolean; items: string[] }
+  | { kind: 'quote'; text: string }
+  | { kind: 'image'; image_key: string; alt?: string | null }
+  | { kind: 'divider' };
+
+export interface NewsArticleDetail {
+  id: string;
+  source: 'bassaps' | 'official';
+  title: string;
+  time: string;
+  kind: string;
+  pinned: boolean;
+  hasCoverImage: boolean;
+  format: 'markdown' | 'blocks';
+  markdown: string | null;
+  blocks: ArticleBlock[];
+  inlineImageKeys: string[];
+}
+
 export interface AccountProfile {
   id?: string | null;
   uid?: number | string | null;
