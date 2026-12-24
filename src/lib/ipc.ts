@@ -72,7 +72,7 @@ export function resolveEffectiveServerUrl(config: LauncherConfig): string {
 export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
-      version: '1.2.3',
+      version: '1.2.4',
       platform: 'windows',
       arch: 'x86_64',
       dataDir: '%APPDATA%\\BASSAPS\\Launcher',

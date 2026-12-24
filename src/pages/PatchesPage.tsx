@@ -6,7 +6,6 @@ import {
   Globe,
   History,
   Layers,
-  Lock,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -14,7 +13,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { OperationLockOverlay } from '../components/OperationLockOverlay';
 import {
   applyGamePatch,
   applyLanguagePatch,
@@ -216,6 +215,26 @@ export function PatchesPage({
     await runInspect(picked);
   };
 
+  const stageLabel = (() => {
+    if (!progress) return null;
+    switch (progress.stage) {
+      case 'extracting':
+        return isEn ? 'Extracting archive' : 'アーカイブを展開中';
+      case 'copying':
+        return isEn ? 'Applying files' : 'ファイルを反映中';
+      case 'patching':
+        return isEn ? 'Applying HDiff / LDiff patches' : 'HDiff / LDiff 差分を適用中';
+      case 'deleting':
+        return isEn ? 'Cleaning obsolete files' : '不要ファイルを整理中';
+      case 'installing_language':
+        return isEn ? 'Installing language assets' : '言語・ボイスデータを導入中';
+      case 'done':
+        return isEn ? 'Finalizing' : '完了処理中';
+      default:
+        return isEn ? 'Preparing' : '準備中';
+    }
+  })();
+
   const handleApplyPatch = async () => {
     if (!patchSource || busy || isGameRunning) return;
     setBusy(true);
@@ -225,8 +244,8 @@ export function PatchesPage({
     setProgress({
       stage: 'preparing',
       current: 0,
-      total: 1,
-      percent: 5,
+      total: 0,
+      percent: 0,
       currentFile: null,
       message: t('patchesApplying'),
     });
@@ -323,8 +342,8 @@ export function PatchesPage({
     setProgress({
       stage: 'installing_language',
       current: 0,
-      total: 1,
-      percent: 10,
+      total: 0,
+      percent: 0,
       currentFile: null,
       message: t('patchesApplying'),
     });
@@ -377,49 +396,18 @@ export function PatchesPage({
         </div>
       </div>
 
-      {isOperationLocked &&
-        createPortal(
-          <div
-            className="bps-busy-lock-overlay"
-            role="dialog"
-            aria-modal="true"
-            aria-label={activeLockLabel ?? t('uiLockedOverlayTitle')}
-          >
-            <div
-              className={`bassaps-panel bps-busy-lock-card ${closeBlockedFlash ? 'is-flashing' : ''}`}
-            >
-              <div className="bps-busy-lock-head">
-                <span className="bps-lock-pill">
-                  <Lock size={12} />
-                  <span>{t('uiLockedBadge')}</span>
-                </span>
-                <RefreshCw size={16} className="bps-spin bps-muted" />
-              </div>
-              <h2 className="bps-busy-lock-title">{activeLockLabel ?? t('uiLockedOverlayTitle')}</h2>
-              <p className="bps-busy-lock-desc">
-                {closeBlockedFlash ? t('uiLockedCloseBlocked') : t('uiLockedOverlayDesc')}
-              </p>
-              {progress && (
-                <div className="bps-update-progress" role="status" aria-live="polite">
-                  <div className="bps-update-progress-head">
-                    <span className="bps-busy-lock-msg">
-                      {progress.message}
-                      {progress.currentFile ? ` · ${progress.currentFile}` : ''}
-                    </span>
-                    <span className="bps-mono">{progress.percent}%</span>
-                  </div>
-                  <div className="bps-update-bar">
-                    <div
-                      className="bps-update-bar-fill"
-                      style={{ width: `${progress.percent}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>,
-          document.body,
-        )}
+      <OperationLockOverlay
+        open={isOperationLocked}
+        t={t}
+        title={activeLockLabel ?? t('uiLockedOverlayTitle')}
+        closeBlockedFlash={closeBlockedFlash}
+        stageLabel={stageLabel}
+        percent={progress ? progress.percent : null}
+        current={progress ? progress.current : null}
+        total={progress ? progress.total : null}
+        currentFile={progress?.currentFile ?? null}
+        detailMessage={progress?.message ?? null}
+      />
 
       {!hasGame && (
         <div className="bps-inline-alert bps-alert-action">
@@ -445,21 +433,6 @@ export function PatchesPage({
       {notice && (
         <div className="bps-feedback is-success" role="status">
           {notice}
-        </div>
-      )}
-
-      {progress && busy && (
-        <div className="bps-update-progress" role="status" aria-live="polite">
-          <div className="bps-update-progress-head">
-            <span>
-              {progress.message}
-              {progress.currentFile ? ` · ${progress.currentFile}` : ''}
-            </span>
-            <span className="bps-mono">{progress.percent}%</span>
-          </div>
-          <div className="bps-update-bar">
-            <div className="bps-update-bar-fill" style={{ width: `${progress.percent}%` }} />
-          </div>
         </div>
       )}
 

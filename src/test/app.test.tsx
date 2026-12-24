@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { OperationLockOverlay } from '../components/OperationLockOverlay';
 import { Sidebar } from '../components/Sidebar';
 import { Titlebar } from '../components/Titlebar';
 import { installDesktopGuards } from '../lib/desktopGuard';
@@ -50,10 +51,10 @@ describe('BASSAPS Launcher UI shell', () => {
     fireEvent.click(screen.getByRole('button', { name: /プレイガイド/ }));
     expect(screen.getByText('1. アカウントを準備する')).toBeInTheDocument();
 
-    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.2.3
+    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.2.4
     fireEvent.click(screen.getByRole('button', { name: /このアプリについて/ }));
     expect(screen.getAllByText(/GPL-3\.0/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/v1\.2\.3/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/v1\.2\.4/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/hdiffpatch-rs/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Grasscutters\/Cultivation/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/CyreneLauncher/i)).not.toBeInTheDocument();
@@ -124,7 +125,7 @@ describe('BASSAPS Launcher UI shell', () => {
           sidebarCollapsed={false}
           profile={null}
           appInfo={{
-            version: '1.2.3',
+            version: '1.2.4',
             platform: 'windows',
             arch: 'x86_64',
             dataDir: '',
@@ -165,5 +166,27 @@ describe('BASSAPS Launcher UI shell', () => {
     expect(homeNav).toBeDisabled();
     fireEvent.click(homeNav);
     expect(onSelectPage).not.toHaveBeenCalled();
+  });
+
+  it('renders opaque OperationLockOverlay with stage label, count pill, and middle-truncated path', () => {
+    const t = createTranslator('ja');
+    render(
+      <OperationLockOverlay
+        open={true}
+        t={t}
+        title="パッチ適用中…"
+        stageLabel="アーカイブを展開中"
+        percent={12}
+        current={68}
+        total={3493}
+        currentFile="StarRail_Data/StreamingAssets/Asb/Windows/01567db51b21c248863a2795ac2384f.block"
+      />,
+    );
+
+    expect(screen.getByRole('dialog', { name: 'パッチ適用中…' })).toBeInTheDocument();
+    expect(screen.getByText('12%')).toBeInTheDocument();
+    expect(screen.getByText('アーカイブを展開中')).toBeInTheDocument();
+    expect(screen.getByText('68 / 3,493')).toBeInTheDocument();
+    expect(screen.getByText(/01567db51b21c248863a2795ac2384f\.block/)).toBeInTheDocument();
   });
 });
