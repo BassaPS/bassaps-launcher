@@ -6,9 +6,10 @@
 //! patches with automatic backup and 1-click rollback.
 
 use crate::core::patcher::{
-    apply_game_patch, extract_7z_to_dir, extract_zip_to_dir, list_backups, path_to_slash,
-    replace_file_atomically, resolve_safe_relative_path, ApplyPatchOptions, BackupSession,
-    BackupSummary, PatchError, PatchProgressCallback, PatchProgressEvent,
+    apply_extracted_patch_tree, commit_file_to_dest, extract_7z_to_dir, extract_zip_to_dir,
+    game_backup_dir, list_backups_in_bases, path_to_slash, replace_file_atomically,
+    resolve_safe_relative_path, ApplyPatchOptions, BackupSession, BackupSummary, PatchError,
+    PatchProgressCallback, PatchProgressEvent, ProgressThrottle,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -205,7 +206,7 @@ fn read_registered_audio_langs(game_dir: &Path) -> Vec<String> {
         .collect()
 }
 
-pub fn inspect_game_languages(game_dir: &Path, backup_base: &Path) -> GameLanguageStatus {
+pub fn inspect_game_languages(game_dir: &Path, legacy_backup_base: &Path) -> GameLanguageStatus {
     let active_audio_lang = read_active_audio_lang(game_dir);
     let registered_audio_langs = read_registered_audio_langs(game_dir);
 
@@ -222,20 +223,36 @@ pub fn inspect_game_languages(game_dir: &Path, backup_base: &Path) -> GameLangua
         .join("AudioPackage")
         .join("Windows");
 
-    let mut voice_packs = Vec::new();
-    for (code, canonical, aliases) in KNOWN_VOICE_PACKS {
-        let mut file_count = 0usize;
-        let mut total_bytes = 0u64;
-        for base in [&streaming_audio, &persistent_audio] {
-            for alias in *aliases {
-                let candidate = base.join(alias);
-                if candidate.is_dir() {
-                    let (fc, tb) = dir_stats(&candidate);
-                    file_count += fc;
-                    total_bytes = total_bytes.saturating_add(tb);
+    // Walk each AudioPackage/Windows base ONCE via `read_dir` instead of probing every alias
+    // string — prevents double-scanning and double-counting on case-insensitive Windows NTFS
+    // where `"Japanese"` and `"japanese"` refer to the exact same directory.
+    let mut pack_counts = vec![(0usize, 0u64); KNOWN_VOICE_PACKS.len()];
+    for base in [&streaming_audio, &persistent_audio] {
+        let Ok(rd) = fs::read_dir(base) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let folder_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            for (idx, (_code, canonical, aliases)) in KNOWN_VOICE_PACKS.iter().enumerate() {
+                if folder_name == canonical.to_ascii_lowercase()
+                    || aliases.iter().any(|a| a.to_ascii_lowercase() == folder_name)
+                {
+                    let (fc, tb) = dir_stats(&p);
+                    pack_counts[idx].0 += fc;
+                    pack_counts[idx].1 = pack_counts[idx].1.saturating_add(tb);
+                    break;
                 }
             }
         }
+    }
+
+    let mut voice_packs = Vec::with_capacity(KNOWN_VOICE_PACKS.len());
+    for (idx, (code, canonical, aliases)) in KNOWN_VOICE_PACKS.iter().enumerate() {
+        let (file_count, total_bytes) = pack_counts[idx];
         let listed_in_record = registered_audio_langs.iter().any(|r| {
             aliases
                 .iter()
@@ -283,7 +300,8 @@ pub fn inspect_game_languages(game_dir: &Path, backup_base: &Path) -> GameLangua
     }
     design_data_langs.sort_by(|a, b| a.code.cmp(&b.code));
 
-    let backups = list_backups(backup_base, Some("lang"));
+    let primary_backup = game_backup_dir(game_dir);
+    let backups = list_backups_in_bases(&[primary_backup.as_path(), legacy_backup_base], Some("lang"));
 
     GameLanguageStatus {
         game_dir: game_dir.to_string_lossy().to_string(),
@@ -458,18 +476,20 @@ pub fn apply_language_patch(
         .and_then(|n| n.to_str())
         .unwrap_or("language-patch");
 
+    let progress = ProgressThrottle::new(on_progress);
     let stage_root = game_dir.join(format!(".bassaps_lang_stage_{}", Uuid::new_v4()));
     fs::create_dir_all(&stage_root)?;
 
-    let extracted_root = if patch_source.is_dir() {
+    let extracted_from_archive = !patch_source.is_dir();
+    let extracted_root = if !extracted_from_archive {
         patch_source.to_path_buf()
     } else {
         let lower = source_name.to_ascii_lowercase();
         let ex_dir = stage_root.join("extracted");
         if lower.ends_with(".zip") {
-            extract_zip_to_dir(patch_source, &ex_dir, on_progress.as_ref())?;
+            extract_zip_to_dir(patch_source, &ex_dir, &progress)?;
         } else if lower.ends_with(".7z") {
-            extract_7z_to_dir(patch_source, &ex_dir, on_progress.as_ref())?;
+            extract_7z_to_dir(patch_source, &ex_dir, &progress)?;
         } else {
             let _ = fs::remove_dir_all(&stage_root);
             return Err(PatchError::UnsupportedFormat(
@@ -491,17 +511,21 @@ pub fn apply_language_patch(
     });
 
     if has_diff_files {
-        let patch_res = apply_game_patch(
+        let patch_res = apply_extracted_patch_tree(
             game_dir,
             backup_base,
             &extracted_root,
+            &stage_root,
+            source_name,
+            "hdiff_voice_pack",
+            extracted_from_archive,
             &ApplyPatchOptions {
                 create_backup: options.create_backup,
                 verify_md5: true,
                 cleanup_delete_files: true,
                 ..ApplyPatchOptions::default()
             },
-            on_progress,
+            &progress,
         );
         let _ = fs::remove_dir_all(&stage_root);
         let res = patch_res?;
@@ -577,22 +601,23 @@ pub fn apply_language_patch(
             b.record_before_write(game_dir, &dest_rel)?;
         }
 
-        let tmp = stage_root.join(format!("lang_copy_{}.tmp", Uuid::new_v4()));
-        fs::copy(extracted_root.join(rel), &tmp)?;
-        replace_file_atomically(&tmp, &game_dir.join(&dest_rel))?;
+        commit_file_to_dest(
+            &extracted_root.join(rel),
+            &game_dir.join(&dest_rel),
+            &stage_root,
+            extracted_from_archive,
+        )?;
         installed += 1;
 
-        if let Some(cb) = &on_progress {
-            let pct = 40 + ((idx + 1).saturating_mul(55) / total).min(55) as u8;
-            cb(PatchProgressEvent {
-                stage: "installing_language".to_string(),
-                current: idx + 1,
-                total,
-                percent: pct,
-                current_file: Some(dest_key),
-                message: format!("Installing language assets ({}/{})", idx + 1, total),
-            });
-        }
+        let pct = 40 + ((idx + 1).saturating_mul(55) / total).min(55) as u8;
+        progress.emit(PatchProgressEvent {
+            stage: "installing_language".to_string(),
+            current: idx + 1,
+            total,
+            percent: pct,
+            current_file: Some(dest_key),
+            message: format!("Installing language assets ({}/{})", idx + 1, total),
+        });
     }
 
     let _ = fs::remove_dir_all(&stage_root);
@@ -612,16 +637,14 @@ pub fn apply_language_patch(
         }
     }
 
-    if let Some(cb) = &on_progress {
-        cb(PatchProgressEvent {
-            stage: "done".to_string(),
-            current: installed,
-            total: installed,
-            percent: 100,
-            current_file: None,
-            message: format!("Installed {installed} language patch files"),
-        });
-    }
+    progress.emit_force(PatchProgressEvent {
+        stage: "done".to_string(),
+        current: installed,
+        total: installed,
+        percent: 100,
+        current_file: None,
+        message: format!("Installed {installed} language patch files"),
+    });
 
     let mode_applied = if touched_audio && touched_design {
         "combined_language_pack"
@@ -685,10 +708,15 @@ mod tests {
 
         let status = inspect_game_languages(&game_dir, &backup_dir);
         assert_eq!(status.active_audio_lang.as_deref(), Some("Japanese"));
-        assert!(status
+        let jp = status
             .voice_packs
             .iter()
-            .any(|v| v.code == "jp" && v.installed && v.active));
+            .find(|v| v.code == "jp")
+            .expect("jp voice pack entry");
+        assert!(jp.installed && jp.active);
+        // Must count each physical folder once even on case-insensitive Windows NTFS
+        assert_eq!(jp.file_count, 1);
+        assert_eq!(jp.total_bytes, 8);
         assert!(status.design_data_langs.iter().any(|d| d.code == "jp"));
 
         let updated = set_game_audio_language(&game_dir, &backup_dir, "en").unwrap();

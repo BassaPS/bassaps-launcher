@@ -72,7 +72,7 @@ export function resolveEffectiveServerUrl(config: LauncherConfig): string {
 export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
-      version: '1.2.1',
+      version: '1.2.2',
       platform: 'windows',
       arch: 'x86_64',
       dataDir: '%APPDATA%\\BASSAPS\\Launcher',
@@ -159,6 +159,13 @@ export async function restorePatchBackup(backupId: string): Promise<RestoreBacku
     throw new Error('Desktop runtime is required to restore backups.');
   }
   return invoke<RestoreBackupResult>('restore_patch_backup', { backupId });
+}
+
+export async function deletePatchBackup(backupId: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error('Desktop runtime is required to delete backups.');
+  }
+  await invoke<void>('delete_patch_backup', { backupId });
 }
 
 export async function inspectGameLanguages(): Promise<GameLanguageStatus> {

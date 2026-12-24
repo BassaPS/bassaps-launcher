@@ -2448,6 +2448,13 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   min-width: 0;
 }
 
+.bps-backup-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .bps-voice-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

@@ -196,7 +196,7 @@ export function AboutPage({
         <div className="bps-version-grid">
           <div className="bps-version-tile">
             <span className="bps-system">{t('aboutInstalledVersion')}</span>
-            <strong className="bassaps-version">v{appInfo?.version ?? '1.2.1'}</strong>
+            <strong className="bassaps-version">v{appInfo?.version ?? '1.2.2'}</strong>
             <small className="bps-mono bps-muted">
               {appInfo ? `${appInfo.platform} / ${appInfo.arch}` : 'windows / x86_64'}
             </small>

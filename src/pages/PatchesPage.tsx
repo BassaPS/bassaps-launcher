@@ -9,12 +9,14 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   Volume2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   applyGamePatch,
   applyLanguagePatch,
+  deletePatchBackup,
   inspectGameLanguages,
   inspectGamePatch,
   listPatchBackups,
@@ -95,6 +97,7 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
   // Shared live progress / error / busy states
   const [busy, setBusy] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [progress, setProgress] = useState<PatchProgressEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -205,7 +208,6 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
       const res = await applyGamePatch(patchSource, patchOptions);
       setPatchResult(res);
       await loadBackups();
-      await runInspect(patchSource);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -214,7 +216,7 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
   };
 
   const handleRestoreBackup = async (backupId: string) => {
-    if (busy || isGameRunning || restoringId) return;
+    if (busy || isGameRunning || restoringId || deletingId) return;
     setRestoringId(backupId);
     setError(null);
     setNotice(null);
@@ -229,6 +231,25 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setRestoringId(null);
+    }
+  };
+
+  const handleDeleteBackup = async (backupId: string) => {
+    if (busy || restoringId || deletingId) return;
+    setDeletingId(backupId);
+    setError(null);
+    setNotice(null);
+    try {
+      await deletePatchBackup(backupId);
+      setNotice(t('patchesDeletedOk'));
+      await loadBackups();
+      if (hasGame) {
+        await loadLanguages();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -579,17 +600,32 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
                         {bk.skippedLargeCount > 0 ? ` (${bk.skippedLargeCount} >128MB skipped)` : ''}
                       </small>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-outline bps-btn-sm"
-                      disabled={busy || isGameRunning || restoringId !== null}
-                      onClick={() => void handleRestoreBackup(bk.id)}
-                    >
-                      <RotateCcw size={13} />
-                      <span>
-                        {restoringId === bk.id ? t('patchesRestoring') : t('patchesRestoreBtn')}
-                      </span>
-                    </button>
+                    <div className="bps-backup-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline bps-btn-sm"
+                        disabled={busy || isGameRunning || restoringId !== null || deletingId !== null}
+                        onClick={() => void handleRestoreBackup(bk.id)}
+                      >
+                        <RotateCcw size={13} />
+                        <span>
+                          {restoringId === bk.id ? t('patchesRestoring') : t('patchesRestoreBtn')}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="bps-ghost-btn"
+                        disabled={busy || restoringId !== null || deletingId !== null}
+                        onClick={() => void handleDeleteBackup(bk.id)}
+                        title={t('patchesDeleteBackupBtn')}
+                        aria-label={`${t('patchesDeleteBackupBtn')} ${bk.label}`}
+                      >
+                        <Trash2 size={13} />
+                        <span>
+                          {deletingId === bk.id ? t('patchesDeleting') : t('patchesDeleteBackupBtn')}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -815,17 +851,32 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
                         {formatJstTimestamp(bk.createdAt)} · {bk.fileCount} files
                       </small>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-outline bps-btn-sm"
-                      disabled={busy || isGameRunning || restoringId !== null}
-                      onClick={() => void handleRestoreBackup(bk.id)}
-                    >
-                      <RotateCcw size={13} />
-                      <span>
-                        {restoringId === bk.id ? t('patchesRestoring') : t('patchesRestoreBtn')}
-                      </span>
-                    </button>
+                    <div className="bps-backup-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline bps-btn-sm"
+                        disabled={busy || isGameRunning || restoringId !== null || deletingId !== null}
+                        onClick={() => void handleRestoreBackup(bk.id)}
+                      >
+                        <RotateCcw size={13} />
+                        <span>
+                          {restoringId === bk.id ? t('patchesRestoring') : t('patchesRestoreBtn')}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="bps-ghost-btn"
+                        disabled={busy || restoringId !== null || deletingId !== null}
+                        onClick={() => void handleDeleteBackup(bk.id)}
+                        title={t('patchesDeleteBackupBtn')}
+                        aria-label={`${t('patchesDeleteBackupBtn')} ${bk.label}`}
+                      >
+                        <Trash2 size={13} />
+                        <span>
+                          {deletingId === bk.id ? t('patchesDeleting') : t('patchesDeleteBackupBtn')}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

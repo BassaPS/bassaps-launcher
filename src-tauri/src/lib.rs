@@ -11,10 +11,12 @@ use crate::core::language_patch::{
     GameLanguageStatus, LanguagePatchResult,
 };
 use crate::core::patcher::{
-    apply_game_patch as run_apply_game_patch, inspect_game_patch as run_inspect_game_patch,
-    list_backups as run_list_backups, restore_backup as run_restore_backup, ApplyPatchOptions,
-    BackupSummary, PatchApplyResult, PatchError, PatchInspection, PatchProgressEvent,
-    RestoreBackupResult,
+    apply_game_patch as run_apply_game_patch,
+    delete_backup_from_bases as run_delete_backup_from_bases, game_backup_dir,
+    inspect_game_patch as run_inspect_game_patch,
+    list_backups_in_bases as run_list_backups_in_bases,
+    restore_backup_from_bases as run_restore_backup_from_bases, ApplyPatchOptions, BackupSummary,
+    PatchApplyResult, PatchError, PatchInspection, PatchProgressEvent, RestoreBackupResult,
 };
 use crate::core::process::{LaunchPhase, LaunchStateSnapshot, SessionManager};
 use crate::core::proxy::{
@@ -344,6 +346,16 @@ async fn resolve_configured_game_dir(state: &Arc<AppState>) -> Result<PathBuf, S
     Ok(game_dir)
 }
 
+async fn resolve_optional_game_dir(state: &Arc<AppState>) -> Option<PathBuf> {
+    let cfg = state.config.read().await;
+    let exe_str = cfg.game_exe_path.as_deref()?.trim();
+    if exe_str.is_empty() {
+        return None;
+    }
+    let dir = PathBuf::from(exe_str).parent()?.to_path_buf();
+    dir.is_dir().then_some(dir)
+}
+
 async fn ensure_game_not_running(state: &Arc<AppState>) -> Result<(), String> {
     let launch = state.session.snapshot().await;
     if launch.phase == LaunchPhase::GameRunning || launch.phase == LaunchPhase::Preparing {
@@ -374,7 +386,7 @@ async fn apply_game_patch(
 ) -> Result<PatchApplyResult, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
-    let backup_dir = state.base_dir.join("backups");
+    let backup_dir = game_backup_dir(&game_dir);
     let source = PathBuf::from(patch_source);
 
     let progress_app = app.clone();
@@ -395,8 +407,19 @@ async fn list_patch_backups(
     state: State<'_, Arc<AppState>>,
     kind: Option<String>,
 ) -> Result<Vec<BackupSummary>, String> {
-    let backup_dir = state.base_dir.join("backups");
-    Ok(run_list_backups(&backup_dir, kind.as_deref()))
+    let legacy_backup_dir = state.base_dir.join("backups");
+    let primary_backup_dir = resolve_optional_game_dir(&state)
+        .await
+        .map(|d| game_backup_dir(&d));
+    tokio::task::spawn_blocking(move || match primary_backup_dir {
+        Some(primary) => run_list_backups_in_bases(
+            &[primary.as_path(), legacy_backup_dir.as_path()],
+            kind.as_deref(),
+        ),
+        None => run_list_backups_in_bases(&[legacy_backup_dir.as_path()], kind.as_deref()),
+    })
+    .await
+    .map_err(|e| format!("backup list worker failed: {e}"))
 }
 
 #[tauri::command]
@@ -406,11 +429,39 @@ async fn restore_patch_backup(
 ) -> Result<RestoreBackupResult, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
-    let backup_dir = state.base_dir.join("backups");
-    tokio::task::spawn_blocking(move || run_restore_backup(&backup_dir, &backup_id, &game_dir))
+    let primary_backup_dir = game_backup_dir(&game_dir);
+    let legacy_backup_dir = state.base_dir.join("backups");
+    tokio::task::spawn_blocking(move || {
+        run_restore_backup_from_bases(
+            &[primary_backup_dir.as_path(), legacy_backup_dir.as_path()],
+            &backup_id,
+            &game_dir,
+        )
+    })
+    .await
+    .map_err(|e| format!("backup restore worker failed: {e}"))?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_patch_backup(
+    state: State<'_, Arc<AppState>>,
+    backup_id: String,
+) -> Result<(), String> {
+    let legacy_backup_dir = state.base_dir.join("backups");
+    let primary_backup_dir = resolve_optional_game_dir(&state)
         .await
-        .map_err(|e| format!("backup restore worker failed: {e}"))?
-        .map_err(|e| e.to_string())
+        .map(|d| game_backup_dir(&d));
+    tokio::task::spawn_blocking(move || match primary_backup_dir {
+        Some(primary) => run_delete_backup_from_bases(
+            &[primary.as_path(), legacy_backup_dir.as_path()],
+            &backup_id,
+        ),
+        None => run_delete_backup_from_bases(&[legacy_backup_dir.as_path()], &backup_id),
+    })
+    .await
+    .map_err(|e| format!("backup delete worker failed: {e}"))?
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -418,8 +469,8 @@ async fn inspect_game_languages(
     state: State<'_, Arc<AppState>>,
 ) -> Result<GameLanguageStatus, String> {
     let game_dir = resolve_configured_game_dir(&state).await?;
-    let backup_dir = state.base_dir.join("backups");
-    tokio::task::spawn_blocking(move || run_inspect_game_languages(&game_dir, &backup_dir))
+    let legacy_backup_dir = state.base_dir.join("backups");
+    tokio::task::spawn_blocking(move || run_inspect_game_languages(&game_dir, &legacy_backup_dir))
         .await
         .map_err(|e| format!("language inspect worker failed: {e}"))
 }
@@ -431,9 +482,9 @@ async fn set_game_audio_language(
 ) -> Result<GameLanguageStatus, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
-    let backup_dir = state.base_dir.join("backups");
+    let legacy_backup_dir = state.base_dir.join("backups");
     tokio::task::spawn_blocking(move || {
-        run_set_game_audio_language(&game_dir, &backup_dir, &language)
+        run_set_game_audio_language(&game_dir, &legacy_backup_dir, &language)
     })
     .await
     .map_err(|e| format!("language switch worker failed: {e}"))?
@@ -449,7 +500,7 @@ async fn apply_language_patch(
 ) -> Result<LanguagePatchResult, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
-    let backup_dir = state.base_dir.join("backups");
+    let backup_dir = game_backup_dir(&game_dir);
     let source = PathBuf::from(patch_source);
 
     let progress_app = app.clone();
@@ -668,6 +719,7 @@ pub fn run() {
             apply_game_patch,
             list_patch_backups,
             restore_patch_backup,
+            delete_patch_backup,
             inspect_game_languages,
             set_game_audio_language,
             apply_language_patch,
