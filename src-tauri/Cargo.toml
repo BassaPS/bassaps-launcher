@@ -1,6 +1,6 @@
 [package]
 name = "bassaps-launcher"
-version = "1.2.2"
+version = "1.2.3"
 description = "BASSAPS Desktop Launcher powered by Tauri v2 and Cultivation Apache-2.0 proxy core"
 authors = ["BASSAPS"]
 license = "GPL-3.0-only"

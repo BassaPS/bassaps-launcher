@@ -39,11 +39,52 @@ use crate::storage::config::{
 };
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use tokio::sync::RwLock;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// RAII guard tracking active file-mutating critical operations (patch apply, language install,
+/// backup restore/delete, auto-update download/staging). While held, window closing (`×` / Alt+F4)
+/// and window resizing are blocked, and overlapping critical operations are rejected.
+struct CriticalOpGuard {
+    counter: Arc<AtomicUsize>,
+    window: Option<tauri::WebviewWindow>,
+}
+
+impl CriticalOpGuard {
+    fn try_acquire(counter: &Arc<AtomicUsize>, app: &tauri::AppHandle) -> Result<Self, String> {
+        if counter
+            .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(
+                "別のパッチまたは復元処理を実行中です。完了までお待ちください。".to_string(),
+            );
+        }
+        let window = app.get_webview_window("main");
+        if let Some(w) = &window {
+            let _ = w.set_closable(false);
+            let _ = w.set_resizable(false);
+        }
+        Ok(Self {
+            counter: Arc::clone(counter),
+            window,
+        })
+    }
+}
+
+impl Drop for CriticalOpGuard {
+    fn drop(&mut self) {
+        if let Some(w) = &self.window {
+            let _ = w.set_closable(true);
+            let _ = w.set_resizable(true);
+        }
+        self.counter.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 pub struct AppState {
     pub base_dir: PathBuf,
@@ -52,6 +93,7 @@ pub struct AppState {
     pub srtools_relay: Arc<SrToolsRelayManager>,
     pub news: Arc<NewsRegistry>,
     pub account: Arc<AccountManager>,
+    pub active_critical_ops: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -221,6 +263,7 @@ async fn download_and_apply_update(
     if launch.phase == LaunchPhase::GameRunning || launch.phase == LaunchPhase::Preparing {
         return Err(UpdateError::GameRunning.to_string());
     }
+    let op_guard = CriticalOpGuard::try_acquire(&state.active_critical_ops, &app)?;
 
     let progress_app = app.clone();
     let emit_progress: Arc<dyn Fn(UpdateProgressEvent) + Send + Sync> = Arc::new(move |ev| {
@@ -318,6 +361,9 @@ async fn download_and_apply_update(
         message: "Restarting into updated version...".to_string(),
     });
 
+    // Release the critical-operation lock right before intentional updater exit.
+    drop(op_guard);
+
     let exit_handle = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(350)).await;
@@ -386,6 +432,7 @@ async fn apply_game_patch(
 ) -> Result<PatchApplyResult, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
+    let _op_guard = CriticalOpGuard::try_acquire(&state.active_critical_ops, &app)?;
     let backup_dir = game_backup_dir(&game_dir);
     let source = PathBuf::from(patch_source);
 
@@ -424,11 +471,13 @@ async fn list_patch_backups(
 
 #[tauri::command]
 async fn restore_patch_backup(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     backup_id: String,
 ) -> Result<RestoreBackupResult, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
+    let _op_guard = CriticalOpGuard::try_acquire(&state.active_critical_ops, &app)?;
     let primary_backup_dir = game_backup_dir(&game_dir);
     let legacy_backup_dir = state.base_dir.join("backups");
     tokio::task::spawn_blocking(move || {
@@ -445,9 +494,11 @@ async fn restore_patch_backup(
 
 #[tauri::command]
 async fn delete_patch_backup(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     backup_id: String,
 ) -> Result<(), String> {
+    let _op_guard = CriticalOpGuard::try_acquire(&state.active_critical_ops, &app)?;
     let legacy_backup_dir = state.base_dir.join("backups");
     let primary_backup_dir = resolve_optional_game_dir(&state)
         .await
@@ -477,11 +528,13 @@ async fn inspect_game_languages(
 
 #[tauri::command]
 async fn set_game_audio_language(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     language: String,
 ) -> Result<GameLanguageStatus, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
+    let _op_guard = CriticalOpGuard::try_acquire(&state.active_critical_ops, &app)?;
     let legacy_backup_dir = state.base_dir.join("backups");
     tokio::task::spawn_blocking(move || {
         run_set_game_audio_language(&game_dir, &legacy_backup_dir, &language)
@@ -500,6 +553,7 @@ async fn apply_language_patch(
 ) -> Result<LanguagePatchResult, String> {
     ensure_game_not_running(&state).await?;
     let game_dir = resolve_configured_game_dir(&state).await?;
+    let _op_guard = CriticalOpGuard::try_acquire(&state.active_critical_ops, &app)?;
     let backup_dir = game_backup_dir(&game_dir);
     let source = PathBuf::from(patch_source);
 
@@ -668,6 +722,7 @@ pub fn run() {
     let initial_config = load_config_from(&base_dir);
     let session = Arc::new(SessionManager::new(base_dir.clone()));
     session.set_allow_custom_token_target(initial_config.send_launcher_token_to_custom_server);
+    let active_critical_ops = Arc::new(AtomicUsize::new(0));
     let app_state = Arc::new(AppState {
         base_dir: base_dir.clone(),
         config: RwLock::new(initial_config),
@@ -675,14 +730,24 @@ pub fn run() {
         srtools_relay: Arc::new(SrToolsRelayManager::default()),
         news: Arc::new(NewsRegistry::default()),
         account: Arc::new(AccountManager::new(base_dir)),
+        active_critical_ops: Arc::clone(&active_critical_ops),
     });
 
     let cleanup_state = Arc::clone(&app_state);
     let setup_state = Arc::clone(&app_state);
+    let window_guard_ops = Arc::clone(&active_critical_ops);
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
+        .on_window_event(move |window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window_guard_ops.load(Ordering::SeqCst) > 0 {
+                    api.prevent_close();
+                    let _ = window.emit("launcher:close-blocked", ());
+                }
+            }
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             let emitter_session = Arc::clone(&setup_state.session);
@@ -742,13 +807,54 @@ pub fn run() {
         .expect("error while building BASSAPS Launcher");
 
     app.run(move |_app_handle, event| {
-        if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
-            let state = Arc::clone(&cleanup_state);
-            state.session.emergency_restore_sync();
-            tauri::async_runtime::block_on(async move {
-                let _ = state.session.stop_session().await;
-                let _ = state.srtools_relay.stop().await;
-            });
+        match event {
+            tauri::RunEvent::ExitRequested { api, .. } => {
+                if cleanup_state.active_critical_ops.load(Ordering::SeqCst) > 0 {
+                    api.prevent_exit();
+                    return;
+                }
+                let state = Arc::clone(&cleanup_state);
+                state.session.emergency_restore_sync();
+                tauri::async_runtime::block_on(async move {
+                    let _ = state.session.stop_session().await;
+                    let _ = state.srtools_relay.stop().await;
+                });
+            }
+            tauri::RunEvent::Exit => {
+                let state = Arc::clone(&cleanup_state);
+                state.session.emergency_restore_sync();
+                tauri::async_runtime::block_on(async move {
+                    let _ = state.session.stop_session().await;
+                    let _ = state.srtools_relay.stop().await;
+                });
+            }
+            _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod critical_op_guard_tests {
+    use super::*;
+
+    #[test]
+    fn critical_op_counter_enforces_mutual_exclusion_and_releases_on_drop() {
+        let counter = Arc::new(AtomicUsize::new(0));
+        assert_eq!(
+            counter.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst),
+            Ok(0)
+        );
+        {
+            let _guard = CriticalOpGuard {
+                counter: Arc::clone(&counter),
+                window: None,
+            };
+            // Concurrent attempt must fail while guard is held
+            assert!(counter
+                .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err());
+        }
+        // Guard drop always resets counter to 0
+        assert_eq!(counter.load(Ordering::SeqCst), 0);
+    }
 }

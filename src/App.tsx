@@ -15,6 +15,7 @@ import {
   getLaunchState,
   getSrToolsRelayStatus,
   launchGame,
+  listenCloseBlocked,
   listenLaunchState,
   pickGameExecutable,
   resolveEffectiveServerUrl,
@@ -66,7 +67,10 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [busyLockReason, setBusyLockReason] = useState<string | null>(null);
+  const [closeBlockedFlash, setCloseBlockedFlash] = useState(false);
 
+  const uiLocked = busyLockReason !== null;
   const t = useMemo(() => createTranslator(config.language), [config.language]);
   const activeEndpoint = useMemo(() => resolveEffectiveServerUrl(config), [config]);
 
@@ -155,15 +159,82 @@ export function App() {
     [applyTheme],
   );
 
+  // Lock window unload, close shortcuts, and listen for Rust CloseRequested blocks while applying
+  useEffect(() => {
+    if (!uiLocked) {
+      setCloseBlockedFlash(false);
+      return;
+    }
+    setSettingsOpen(false);
+    setAccountOpen(false);
+
+    let flashTimer: number | null = null;
+    const triggerFlash = () => {
+      setCloseBlockedFlash(true);
+      if (flashTimer !== null) window.clearTimeout(flashTimer);
+      flashTimer = window.setTimeout(() => setCloseBlockedFlash(false), 2400);
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+      triggerFlash();
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const lower = e.key.toLowerCase();
+      if (
+        (e.altKey && e.key === 'F4') ||
+        ((e.ctrlKey || e.metaKey) && (lower === 'w' || lower === 'r')) ||
+        e.key === 'F5' ||
+        e.key === 'Escape'
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerFlash();
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('keydown', handleKeyDown, true);
+
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listenCloseBlocked(() => {
+      if (active) triggerFlash();
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+
+    return () => {
+      active = false;
+      unlisten?.();
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('keydown', handleKeyDown, true);
+      if (flashTimer !== null) window.clearTimeout(flashTimer);
+    };
+  }, [uiLocked]);
+
+  const handleSelectPage = useCallback(
+    (next: PageId) => {
+      if (uiLocked) return;
+      setPage(next);
+    },
+    [uiLocked],
+  );
+
   const handleThemeChange = (theme: ThemeMode) => {
+    if (uiLocked) return;
     void persistConfig({ ...config, theme });
   };
 
   const handleLanguageChange = (language: AppLanguage) => {
+    if (uiLocked) return;
     void persistConfig({ ...config, language });
   };
 
   const handleToggleSidebar = () => {
+    if (uiLocked) return;
     void persistConfig({ ...config, sidebarCollapsed: !config.sidebarCollapsed });
   };
 
@@ -215,7 +286,7 @@ export function App() {
   };
 
   return (
-    <div className="bps-shell">
+    <div className={`bps-shell ${uiLocked ? 'is-busy-locked' : ''}`}>
       <Titlebar
         t={t}
         theme={config.theme}
@@ -226,12 +297,19 @@ export function App() {
         activeEndpoint={activeEndpoint}
         launchState={launchState}
         updateCheck={updateCheck}
+        uiLocked={uiLocked}
+        busyLockReason={busyLockReason}
+        closeBlockedFlash={closeBlockedFlash}
         onThemeChange={handleThemeChange}
         onLanguageChange={handleLanguageChange}
         onToggleSidebar={handleToggleSidebar}
-        onOpenAccount={() => setAccountOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenUpdates={() => setPage('about')}
+        onOpenAccount={() => {
+          if (!uiLocked) setAccountOpen(true);
+        }}
+        onOpenSettings={() => {
+          if (!uiLocked) setSettingsOpen(true);
+        }}
+        onOpenUpdates={() => handleSelectPage('about')}
       />
 
       <div className="bps-body">
@@ -241,7 +319,8 @@ export function App() {
           collapsed={config.sidebarCollapsed}
           launchState={launchState}
           relayStatus={relayStatus}
-          onSelectPage={setPage}
+          uiLocked={uiLocked}
+          onSelectPage={handleSelectPage}
         />
 
         <main className="bassaps-content bps-main">
@@ -260,8 +339,10 @@ export function App() {
               onStopSession={handleStopSession}
               onStartRelay={handleStartRelay}
               onStopRelay={handleStopRelay}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onNavigate={setPage}
+              onOpenSettings={() => {
+                if (!uiLocked) setSettingsOpen(true);
+              }}
+              onNavigate={handleSelectPage}
             />
           )}
 
@@ -274,6 +355,8 @@ export function App() {
               t={t}
               config={config}
               launchState={launchState}
+              closeBlockedFlash={closeBlockedFlash}
+              onBusyLockChange={setBusyLockReason}
               onPickExe={handlePickExe}
             />
           )}
@@ -288,8 +371,12 @@ export function App() {
               profile={profile}
               onPickExe={handlePickExe}
               onCaUpdated={setCaStatus}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenAccount={() => setAccountOpen(true)}
+              onOpenSettings={() => {
+                if (!uiLocked) setSettingsOpen(true);
+              }}
+              onOpenAccount={() => {
+                if (!uiLocked) setAccountOpen(true);
+              }}
             />
           )}
 
@@ -309,6 +396,8 @@ export function App() {
               appInfo={appInfo}
               launchState={launchState}
               updateCheck={updateCheck}
+              closeBlockedFlash={closeBlockedFlash}
+              onBusyLockChange={setBusyLockReason}
               onUpdateCheckChange={setUpdateCheck}
             />
           )}

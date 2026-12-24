@@ -2455,6 +2455,120 @@ html:root[data-theme='dark'] .bps-stage-scrim {
   flex-shrink: 0;
 }
 
+/* Critical Operation Lock State (Patching / Restoring / Updating) */
+.bps-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #9a3412;
+  background: linear-gradient(135deg, rgba(254, 215, 170, 0.92), rgba(253, 186, 116, 0.72));
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  box-shadow: 0 2px 10px rgba(249, 115, 22, 0.16);
+  white-space: nowrap;
+}
+
+:root[data-theme='dark'] .bps-lock-pill {
+  color: #fed7aa;
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.34), rgba(194, 65, 12, 0.22));
+  border-color: rgba(251, 146, 60, 0.45);
+}
+
+.bps-topbar.is-locked button:disabled,
+.bps-rail.is-locked button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed !important;
+  pointer-events: none;
+  filter: grayscale(0.35);
+}
+
+.bps-win-capsule.is-locked {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.bps-busy-lock-overlay {
+  position: fixed;
+  inset: 56px 0 0 0;
+  z-index: 180;
+  background: color-mix(in srgb, var(--ds-scrim), transparent 14%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  user-select: none;
+}
+
+.bps-busy-lock-card {
+  width: min(500px, 100%);
+  padding: 24px 26px;
+  border-radius: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--brand-pink), var(--ds-border) 45%);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.38);
+}
+
+.bps-busy-lock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bps-busy-lock-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ds-text);
+}
+
+.bps-busy-lock-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ds-muted);
+}
+
+.bps-busy-lock-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 370px;
+}
+
+@keyframes bpsLockShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.bps-lock-pill.is-flashing,
+.bps-busy-lock-card.is-flashing {
+  animation: bpsLockShake 360ms ease;
+  border-color: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.24), 0 20px 54px rgba(15, 23, 42, 0.35);
+}
+
 .bps-voice-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

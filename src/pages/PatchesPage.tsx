@@ -6,6 +6,7 @@ import {
   Globe,
   History,
   Layers,
+  Lock,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   applyGamePatch,
   applyLanguagePatch,
@@ -46,6 +48,8 @@ interface PatchesPageProps {
   t: (key: TranslationKey) => string;
   config: LauncherConfig;
   launchState: LaunchStateSnapshot;
+  closeBlockedFlash?: boolean;
+  onBusyLockChange?: (reason: string | null) => void;
   onPickExe: () => Promise<void>;
 }
 
@@ -65,7 +69,14 @@ const VOICE_DISPLAY_NAMES: Record<string, { ja: string; en: string }> = {
   kr: { ja: '韓国語ボイス', en: 'Korean Voice' },
 };
 
-export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPageProps) {
+export function PatchesPage({
+  t,
+  config,
+  launchState,
+  closeBlockedFlash = false,
+  onBusyLockChange,
+  onPickExe,
+}: PatchesPageProps) {
   const [tab, setTab] = useState<'diff' | 'lang'>('diff');
 
   // HDiff / LDiff Patcher state
@@ -106,6 +117,21 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
   const hasGame = Boolean(config.gameExePath);
   const isGameRunning =
     launchState.phase === 'game_running' || launchState.phase === 'preparing';
+  const activeLockLabel = restoringId
+    ? t('patchesRestoring')
+    : deletingId
+      ? t('patchesDeleting')
+      : busy
+        ? t('patchesApplying')
+        : null;
+  const isOperationLocked = activeLockLabel !== null;
+
+  useEffect(() => {
+    onBusyLockChange?.(activeLockLabel);
+    return () => {
+      onBusyLockChange?.(null);
+    };
+  }, [activeLockLabel, onBusyLockChange]);
 
   const loadBackups = useCallback(async () => {
     try {
@@ -218,6 +244,7 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
   const handleRestoreBackup = async (backupId: string) => {
     if (busy || isGameRunning || restoringId || deletingId) return;
     setRestoringId(backupId);
+    setProgress(null);
     setError(null);
     setNotice(null);
     try {
@@ -237,6 +264,7 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
   const handleDeleteBackup = async (backupId: string) => {
     if (busy || restoringId || deletingId) return;
     setDeletingId(backupId);
+    setProgress(null);
     setError(null);
     setNotice(null);
     try {
@@ -324,8 +352,11 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
             type="button"
             role="tab"
             aria-selected={tab === 'diff'}
+            disabled={isOperationLocked}
             className={`bps-mode-pill ${tab === 'diff' ? 'is-active' : ''}`}
-            onClick={() => setTab('diff')}
+            onClick={() => {
+              if (!isOperationLocked) setTab('diff');
+            }}
           >
             <Layers size={14} />
             <span>{t('patchesTabDiff')}</span>
@@ -334,14 +365,61 @@ export function PatchesPage({ t, config, launchState, onPickExe }: PatchesPagePr
             type="button"
             role="tab"
             aria-selected={tab === 'lang'}
+            disabled={isOperationLocked}
             className={`bps-mode-pill ${tab === 'lang' ? 'is-active' : ''}`}
-            onClick={() => setTab('lang')}
+            onClick={() => {
+              if (!isOperationLocked) setTab('lang');
+            }}
           >
             <Globe size={14} />
             <span>{t('patchesTabLang')}</span>
           </button>
         </div>
       </div>
+
+      {isOperationLocked &&
+        createPortal(
+          <div
+            className="bps-busy-lock-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeLockLabel ?? t('uiLockedOverlayTitle')}
+          >
+            <div
+              className={`bassaps-panel bps-busy-lock-card ${closeBlockedFlash ? 'is-flashing' : ''}`}
+            >
+              <div className="bps-busy-lock-head">
+                <span className="bps-lock-pill">
+                  <Lock size={12} />
+                  <span>{t('uiLockedBadge')}</span>
+                </span>
+                <RefreshCw size={16} className="bps-spin bps-muted" />
+              </div>
+              <h2 className="bps-busy-lock-title">{activeLockLabel ?? t('uiLockedOverlayTitle')}</h2>
+              <p className="bps-busy-lock-desc">
+                {closeBlockedFlash ? t('uiLockedCloseBlocked') : t('uiLockedOverlayDesc')}
+              </p>
+              {progress && (
+                <div className="bps-update-progress" role="status" aria-live="polite">
+                  <div className="bps-update-progress-head">
+                    <span className="bps-busy-lock-msg">
+                      {progress.message}
+                      {progress.currentFile ? ` · ${progress.currentFile}` : ''}
+                    </span>
+                    <span className="bps-mono">{progress.percent}%</span>
+                  </div>
+                  <div className="bps-update-bar">
+                    <div
+                      className="bps-update-bar-fill"
+                      style={{ width: `${progress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {!hasGame && (
         <div className="bps-inline-alert bps-alert-action">

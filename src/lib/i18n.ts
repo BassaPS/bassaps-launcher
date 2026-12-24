@@ -230,6 +230,11 @@ const ja = {
   langTargetLabel: '対象言語コード',
   langOptActivate: 'ボイス導入後にアクティブ音声言語へ自動切替する',
   langApplyBtn: '言語パッチを適用',
+  uiLockedBadge: '反映中 · 操作ロック',
+  uiLockedHint: '反映中は画面の移動・ウィンドウ操作・アプリの終了（×）はできません。完了までお待ちください。',
+  uiLockedCloseBlocked: '反映処理の完了前にアプリを閉じることはできません。完了までお待ちください。',
+  uiLockedOverlayTitle: '反映処理を実行中です',
+  uiLockedOverlayDesc: 'ファイル破損を防ぐため、完了まで画面切替・ウィンドウ移動・終了（×）をロックしています。',
 };
 
 const en: typeof ja = {
@@ -462,6 +467,11 @@ const en: typeof ja = {
   langTargetLabel: 'Target Language Code',
   langOptActivate: 'Switch active audio language automatically after installing voice pack',
   langApplyBtn: 'Apply Language Patch',
+  uiLockedBadge: 'Applying · Locked',
+  uiLockedHint: 'Screen navigation, window dragging, and closing (×) are locked until applying finishes.',
+  uiLockedCloseBlocked: 'Cannot close the launcher while changes are being applied. Please wait for completion.',
+  uiLockedOverlayTitle: 'Applying Changes',
+  uiLockedOverlayDesc: 'To prevent file corruption, navigation, window movement, and closing (×) are locked until this completes.',
 };
 
 export type TranslationKey = keyof typeof ja;

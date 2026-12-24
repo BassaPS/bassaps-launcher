@@ -1,5 +1,6 @@
 import {
   Download,
+  Lock,
   Monitor,
   Moon,
   PanelLeftClose,
@@ -32,6 +33,9 @@ interface TitlebarProps {
   activeEndpoint: string;
   launchState: LaunchStateSnapshot;
   updateCheck: UpdateCheckResult | null;
+  uiLocked?: boolean;
+  busyLockReason?: string | null;
+  closeBlockedFlash?: boolean;
   onThemeChange: (next: ThemeMode) => void;
   onLanguageChange: (next: AppLanguage) => void;
   onToggleSidebar: () => void;
@@ -60,6 +64,9 @@ export function Titlebar({
   activeEndpoint,
   launchState,
   updateCheck,
+  uiLocked = false,
+  busyLockReason = null,
+  closeBlockedFlash = false,
   onThemeChange,
   onLanguageChange,
   onToggleSidebar,
@@ -81,37 +88,62 @@ export function Titlebar({
           ? 'SYNC'
           : 'STANDBY';
 
+  const handleMinimize = async () => {
+    if (uiLocked) return;
+    await minimizeWindow();
+  };
+
   const handleToggleMaximize = async () => {
+    if (uiLocked) return;
     await toggleMaximizeWindow();
     setMaximized((prev) => !prev);
   };
 
+  const handleClose = async () => {
+    if (uiLocked) return;
+    await closeWindow();
+  };
+
+  const dragAttrs = uiLocked ? {} : { 'data-tauri-drag-region': '' };
+
   return (
-    <header className="bps-topbar">
+    <header className={`bps-topbar ${uiLocked ? 'is-locked' : ''}`}>
       {/* Left Sidebar Toggle + Brand + Elevation Indicator */}
-      <div className="bps-topbar-left" data-tauri-drag-region>
+      <div className="bps-topbar-left" {...dragAttrs}>
         <button
           type="button"
           className={`bps-rail-toggle ${sidebarCollapsed ? 'is-collapsed' : ''}`}
+          disabled={uiLocked}
           onClick={onToggleSidebar}
           aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-pressed={sidebarCollapsed}
-          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={uiLocked ? t('uiLockedHint') : sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
         </button>
 
-        <div className="bps-logo-lockup" data-tauri-drag-region>
+        <div className="bps-logo-lockup" {...dragAttrs}>
           <span className="bps-logo-star" aria-hidden="true">
             <img src="/bassaps/brand-star.svg" alt="" width={18} height={18} />
           </span>
           <strong className="bps-wordmark">
             BASS<b>APS</b>
           </strong>
-          <span className="bps-ver-pill">v{appInfo?.version?.split('-')[0] ?? '1.2.2'}</span>
+          <span className="bps-ver-pill">v{appInfo?.version?.split('-')[0] ?? '1.2.3'}</span>
         </div>
 
-        {updateCheck?.updateAvailable && updateCheck.latestVersion && (
+        {uiLocked && (
+          <span
+            className={`bps-lock-pill ${closeBlockedFlash ? 'is-flashing' : ''}`}
+            role="status"
+            title={busyLockReason ?? t('uiLockedHint')}
+          >
+            <Lock size={12} />
+            <span>{t('uiLockedBadge')}</span>
+          </span>
+        )}
+
+        {!uiLocked && updateCheck?.updateAvailable && updateCheck.latestVersion && (
           <button
             type="button"
             className="bps-update-pill"
@@ -135,8 +167,9 @@ export function Titlebar({
             <button
               type="button"
               className="bps-elev-chip is-standard"
+              disabled={uiLocked}
               onClick={() => void reopenAsAdmin()}
-              title="Restart as Administrator"
+              title={uiLocked ? t('uiLockedHint') : 'Restart as Administrator'}
             >
               <ShieldAlert size={12} />
               <span>ELEVATE</span>
@@ -145,12 +178,13 @@ export function Titlebar({
       </div>
 
       {/* Center Interactive Endpoint Status Pill */}
-      <div className="bps-topbar-center" data-tauri-drag-region>
+      <div className="bps-topbar-center" {...dragAttrs}>
         <button
           type="button"
           className={`bps-endpoint-pill phase-${launchState.phase}`}
+          disabled={uiLocked}
           onClick={onOpenSettings}
-          title={t('settings')}
+          title={uiLocked ? t('uiLockedHint') : t('settings')}
         >
           <span className={`bps-dot phase-${launchState.phase}`} aria-hidden="true" />
           <span className="bps-endpoint-pill-host">{shortHost}</span>
@@ -172,9 +206,10 @@ export function Titlebar({
               key={id}
               type="button"
               className={`bps-seg-btn ${theme === id ? 'is-active' : ''}`}
+              disabled={uiLocked}
               aria-pressed={theme === id}
               aria-label={label}
-              title={label}
+              title={uiLocked ? t('uiLockedHint') : label}
               onClick={() => onThemeChange(id)}
             >
               <Icon size={14} />
@@ -188,7 +223,9 @@ export function Titlebar({
               key={code}
               type="button"
               className={`bps-seg-btn bps-seg-lang ${language === code ? 'is-active' : ''}`}
+              disabled={uiLocked}
               aria-pressed={language === code}
+              title={uiLocked ? t('uiLockedHint') : undefined}
               onClick={() => onLanguageChange(code)}
             >
               {code.toUpperCase()}
@@ -199,8 +236,9 @@ export function Titlebar({
         <button
           type="button"
           className={`bps-account-pill ${displayName ? 'is-signed-in' : ''}`}
+          disabled={uiLocked}
           onClick={onOpenAccount}
-          title={t('accountTitle')}
+          title={uiLocked ? t('uiLockedHint') : t('accountTitle')}
         >
           <span className="bps-avatar-ring" aria-hidden="true">
             {avatarInitial ? <span>{avatarInitial}</span> : <User size={13} />}
@@ -211,21 +249,27 @@ export function Titlebar({
         <button
           type="button"
           className="bps-settings-orb"
+          disabled={uiLocked}
           onClick={onOpenSettings}
           aria-label={t('settings')}
-          title={t('settings')}
+          title={uiLocked ? t('uiLockedHint') : t('settings')}
         >
           <Settings size={15} />
         </button>
 
         {/* Y2K Pastel Jewel Capsule Window Controls */}
-        <div className="bps-win-capsule" role="group" aria-label="Window controls">
+        <div
+          className={`bps-win-capsule ${uiLocked ? 'is-locked' : ''}`}
+          role="group"
+          aria-label="Window controls"
+        >
           <button
             type="button"
             className="bps-orb-ctrl is-min"
-            onClick={() => void minimizeWindow()}
+            disabled={uiLocked}
+            onClick={() => void handleMinimize()}
             aria-label="Minimize"
-            title="Minimize"
+            title={uiLocked ? t('uiLockedHint') : 'Minimize'}
           >
             <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
               <path
@@ -239,9 +283,10 @@ export function Titlebar({
           <button
             type="button"
             className="bps-orb-ctrl is-max"
+            disabled={uiLocked}
             onClick={() => void handleToggleMaximize()}
             aria-label="Maximize"
-            title="Maximize"
+            title={uiLocked ? t('uiLockedHint') : 'Maximize'}
           >
             {maximized ? (
               <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
@@ -281,9 +326,10 @@ export function Titlebar({
           <button
             type="button"
             className="bps-orb-ctrl is-close"
-            onClick={() => void closeWindow()}
+            disabled={uiLocked}
+            onClick={() => void handleClose()}
             aria-label="Close"
-            title="Close"
+            title={uiLocked ? t('uiLockedHint') : 'Close'}
           >
             <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
               <path

@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { Sidebar } from '../components/Sidebar';
+import { Titlebar } from '../components/Titlebar';
 import { installDesktopGuards } from '../lib/desktopGuard';
+import { createTranslator } from '../lib/i18n';
+import { DEFAULT_LAUNCH_STATE } from '../lib/ipc';
 
 describe('BASSAPS Launcher UI shell', () => {
   it('renders unified 3D home hub, navigates across all views, and opens settings modal', async () => {
@@ -46,10 +50,10 @@ describe('BASSAPS Launcher UI shell', () => {
     fireEvent.click(screen.getByRole('button', { name: /プレイガイド/ }));
     expect(screen.getByText('1. アカウントを準備する')).toBeInTheDocument();
 
-    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.2.2
+    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.2.3
     fireEvent.click(screen.getByRole('button', { name: /このアプリについて/ }));
     expect(screen.getAllByText(/GPL-3\.0/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/v1\.2\.2/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/v1\.2\.3/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/hdiffpatch-rs/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Grasscutters\/Cultivation/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/CyreneLauncher/i)).not.toBeInTheDocument();
@@ -106,5 +110,60 @@ describe('BASSAPS Launcher UI shell', () => {
     } finally {
       cleanup();
     }
+  });
+
+  it('locks window dragging, close button, and sidebar navigation while applying patches', () => {
+    const t = createTranslator('ja');
+    const onSelectPage = vi.fn();
+    const { container } = render(
+      <>
+        <Titlebar
+          t={t}
+          theme="light"
+          language="ja"
+          sidebarCollapsed={false}
+          profile={null}
+          appInfo={{
+            version: '1.2.3',
+            platform: 'windows',
+            arch: 'x86_64',
+            dataDir: '',
+            isElevated: true,
+          }}
+          activeEndpoint="http://hsr.bassaps.com:21000"
+          launchState={DEFAULT_LAUNCH_STATE}
+          updateCheck={null}
+          uiLocked={true}
+          busyLockReason="パッチ適用中…"
+          onThemeChange={vi.fn()}
+          onLanguageChange={vi.fn()}
+          onToggleSidebar={vi.fn()}
+          onOpenAccount={vi.fn()}
+          onOpenSettings={vi.fn()}
+          onOpenUpdates={vi.fn()}
+        />
+        <Sidebar
+          t={t}
+          activePage="patches"
+          collapsed={false}
+          launchState={DEFAULT_LAUNCH_STATE}
+          relayStatus={{ running: false, port: null, relayUrl: null, targetUrl: null }}
+          uiLocked={true}
+          onSelectPage={onSelectPage}
+        />
+      </>,
+    );
+
+    expect(screen.getByText('反映中 · 操作ロック')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-tauri-drag-region]').length).toBe(0);
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Maximize' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Minimize' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '設定' })).toBeDisabled();
+
+    const homeNav = screen.getByRole('button', { name: 'ホーム' });
+    expect(homeNav).toBeDisabled();
+    fireEvent.click(homeNav);
+    expect(onSelectPage).not.toHaveBeenCalled();
   });
 });

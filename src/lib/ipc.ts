@@ -72,7 +72,7 @@ export function resolveEffectiveServerUrl(config: LauncherConfig): string {
 export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
-      version: '1.2.2',
+      version: '1.2.3',
       platform: 'windows',
       arch: 'x86_64',
       dataDir: '%APPDATA%\\BASSAPS\\Launcher',
@@ -240,6 +240,11 @@ export async function listenPatchProgress(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<PatchProgressEvent>('launcher:patch-progress', (ev) => handler(ev.payload));
+}
+
+export async function listenCloseBlocked(handler: () => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen('launcher:close-blocked', () => handler());
 }
 
 export async function getLaunchState(): Promise<LaunchStateSnapshot> {

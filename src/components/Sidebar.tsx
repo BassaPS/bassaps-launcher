@@ -24,6 +24,7 @@ interface SidebarProps {
   collapsed: boolean;
   launchState: LaunchStateSnapshot;
   relayStatus: SrToolsRelayStatus;
+  uiLocked?: boolean;
   onSelectPage: (page: PageId) => void;
 }
 
@@ -66,13 +67,14 @@ export function Sidebar({
   collapsed,
   launchState,
   relayStatus,
+  uiLocked = false,
   onSelectPage,
 }: SidebarProps) {
   const isEn = t('navHome') === 'Home';
 
   return (
     <aside
-      className={`bps-rail ${collapsed ? 'is-collapsed' : ''}`}
+      className={`bps-rail ${collapsed ? 'is-collapsed' : ''} ${uiLocked ? 'is-locked' : ''}`}
       aria-label="Primary navigation"
     >
       <div className="bps-rail-top">
@@ -86,10 +88,14 @@ export function Sidebar({
                 key={id}
                 type="button"
                 className={`bps-rail-item ${active ? 'is-active' : ''}`}
+                disabled={uiLocked}
                 aria-current={active ? 'page' : undefined}
                 aria-label={label}
-                data-tooltip={collapsed ? `${label} · ${sub}` : undefined}
-                onClick={() => onSelectPage(id)}
+                title={uiLocked ? t('uiLockedHint') : undefined}
+                data-tooltip={collapsed && !uiLocked ? `${label} · ${sub}` : undefined}
+                onClick={() => {
+                  if (!uiLocked) onSelectPage(id);
+                }}
               >
                 <span className="bps-rail-indicator" aria-hidden="true" />
                 <span className="bps-rail-icon">
@@ -154,9 +160,12 @@ export function Sidebar({
                 key={item.id}
                 type="button"
                 className="bps-net-tile"
-                title={`${short} (${item.url})`}
+                disabled={uiLocked}
+                title={uiLocked ? t('uiLockedHint') : `${short} (${item.url})`}
                 aria-label={short}
-                onClick={() => void openExternalUrl(item.url)}
+                onClick={() => {
+                  if (!uiLocked) void openExternalUrl(item.url);
+                }}
               >
                 <Icon size={14} />
                 {!collapsed && <span>{short}</span>}

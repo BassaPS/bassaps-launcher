@@ -2,11 +2,13 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Lock,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import servicesSnapshot from '../config/services.snapshot.json';
 import {
   checkForUpdate,
@@ -36,6 +38,8 @@ interface AboutPageProps {
   appInfo: AppInfo | null;
   launchState: LaunchStateSnapshot;
   updateCheck: UpdateCheckResult | null;
+  closeBlockedFlash?: boolean;
+  onBusyLockChange?: (reason: string | null) => void;
   onUpdateCheckChange: (result: UpdateCheckResult | null) => void;
 }
 
@@ -44,6 +48,8 @@ export function AboutPage({
   appInfo,
   launchState,
   updateCheck,
+  closeBlockedFlash = false,
+  onBusyLockChange,
   onUpdateCheckChange,
 }: AboutPageProps) {
   const [release, setRelease] = useState<LatestReleaseSnapshot | null>(null);
@@ -103,6 +109,13 @@ export function AboutPage({
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    onBusyLockChange?.(updating ? t('aboutUpdateRunning') : null);
+    return () => {
+      onBusyLockChange?.(null);
+    };
+  }, [updating, onBusyLockChange, t]);
 
   const handleEmergencyReset = async () => {
     setResetBusy(true);
@@ -164,6 +177,49 @@ export function AboutPage({
         </div>
       </div>
 
+      {updating &&
+        createPortal(
+          <div
+            className="bps-busy-lock-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('aboutUpdateRunning')}
+          >
+            <div
+              className={`bassaps-panel bps-busy-lock-card ${closeBlockedFlash ? 'is-flashing' : ''}`}
+            >
+              <div className="bps-busy-lock-head">
+                <span className="bps-lock-pill">
+                  <Lock size={12} />
+                  <span>{t('uiLockedBadge')}</span>
+                </span>
+                <RefreshCw size={16} className="bps-spin bps-muted" />
+              </div>
+              <h2 className="bps-busy-lock-title">{t('aboutUpdateRunning')}</h2>
+              <p className="bps-busy-lock-desc">
+                {closeBlockedFlash ? t('uiLockedCloseBlocked') : t('uiLockedOverlayDesc')}
+              </p>
+              {updateProgress && (
+                <div className="bps-update-progress" role="status" aria-live="polite">
+                  <div className="bps-update-progress-head">
+                    <span className="bps-busy-lock-msg">{updateProgress.message}</span>
+                    <span className="bps-mono">
+                      {updateProgress.percent != null ? `${updateProgress.percent}%` : '...'}
+                    </span>
+                  </div>
+                  <div className="bps-update-bar">
+                    <div
+                      className="bps-update-bar-fill"
+                      style={{ width: `${updateProgress.percent ?? 25}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+
       {/* Release comparison & Verified Auto-Updater card */}
       <section className="bassaps-panel bassaps-release bps-card">
         <div className="bps-card-header">
@@ -196,7 +252,7 @@ export function AboutPage({
         <div className="bps-version-grid">
           <div className="bps-version-tile">
             <span className="bps-system">{t('aboutInstalledVersion')}</span>
-            <strong className="bassaps-version">v{appInfo?.version ?? '1.2.2'}</strong>
+            <strong className="bassaps-version">v{appInfo?.version ?? '1.2.3'}</strong>
             <small className="bps-mono bps-muted">
               {appInfo ? `${appInfo.platform} / ${appInfo.arch}` : 'windows / x86_64'}
             </small>
