@@ -51,10 +51,10 @@ describe('BASSAPS Launcher UI shell', () => {
     fireEvent.click(screen.getByRole('button', { name: /プレイガイド/ }));
     expect(screen.getByText('1. アカウントを準備する')).toBeInTheDocument();
 
-    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.2.4
+    // Navigate to About view and confirm clean GPL-3.0 / Cultivation attribution and v1.2.5
     fireEvent.click(screen.getByRole('button', { name: /このアプリについて/ }));
     expect(screen.getAllByText(/GPL-3\.0/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/v1\.2\.4/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/v1\.2\.5/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/hdiffpatch-rs/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Grasscutters\/Cultivation/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/CyreneLauncher/i)).not.toBeInTheDocument();
@@ -125,7 +125,7 @@ describe('BASSAPS Launcher UI shell', () => {
           sidebarCollapsed={false}
           profile={null}
           appInfo={{
-            version: '1.2.4',
+            version: '1.2.5',
             platform: 'windows',
             arch: 'x86_64',
             dataDir: '',
