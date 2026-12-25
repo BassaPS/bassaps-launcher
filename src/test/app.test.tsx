@@ -15,7 +15,7 @@ describe('BASSAPS Launcher UI shell', () => {
     expect(await screen.findByText('崩壊：スターレイル')).toBeInTheDocument();
     expect(screen.getAllByText('hsr.bassaps.com:21000').length).toBeGreaterThan(0);
     expect(screen.getByText('サービス稼働状況')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /SRTools \(Punklorde\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /BASSAPS SRTools/ })).toBeInTheDocument();
 
     // Navigate to Command & ID Lookup view
     fireEvent.click(screen.getByRole('button', { name: 'コマンド・ID' }));
@@ -36,11 +36,11 @@ describe('BASSAPS Launcher UI shell', () => {
     expect(await screen.findByText('ゲーム内ボイス言語')).toBeInTheDocument();
     expect(screen.getByText('日本語ボイス')).toBeInTheDocument();
 
-    // Navigate to Game Tools / SRTools view and verify Punklorde is primary
+    // Navigate to Game Tools / SRTools view and verify official BASSAPS SRTools is primary
     fireEvent.click(screen.getByRole('button', { name: /ゲームツール/ }));
-    expect(screen.getByText('SRTools ローカルリレー')).toBeInTheDocument();
-    expect(screen.getByText('SRTools (Punklorde)')).toBeInTheDocument();
-    expect(screen.getByText('メイン')).toBeInTheDocument();
+    expect(screen.getByText('BASSAPS SRTools')).toBeInTheDocument();
+    expect(screen.getByText('公式・推奨')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /BASSAPS SRTools を開く/ })).toBeInTheDocument();
 
     // Navigate to News view
     fireEvent.click(screen.getByRole('button', { name: /ニュース/ }));

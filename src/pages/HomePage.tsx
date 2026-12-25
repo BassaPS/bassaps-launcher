@@ -281,9 +281,13 @@ export function HomePage({
               <button
                 type="button"
                 className="bps-chip-link is-featured"
-                onClick={() => void openExternalUrl('https://srtools.punklorde.org/')}
+                onClick={() =>
+                  void openExternalUrl(
+                    servicesSnapshot.services.srtools?.url ?? 'https://srtools.bassaps.com/',
+                  )
+                }
               >
-                <span>SRTools (Punklorde)</span>
+                <span>BASSAPS SRTools</span>
                 <ExternalLink size={12} />
               </button>
               <button

@@ -1,5 +1,5 @@
 {
-  "revision": "2026-12-18.LAUNCHER2.1",
+  "revision": "2026-12-25.SRTOOLS1.0",
   "services": {
     "portal": {
       "name": "BASSAPS Portal",
@@ -40,6 +40,14 @@
       "published": true,
       "order": 50,
       "description": "監視対象の稼働状況、障害、メンテナンス情報を確認。"
+    },
+    "srtools": {
+      "name": "SRTools",
+      "label": "SRTools",
+      "url": "https://srtools.bassaps.com/",
+      "published": true,
+      "order": 60,
+      "description": "BassaPS-LunarCoreと連携するキャラクター・遺物・光円錐のビルドエディタ。"
     }
   },
   "navigation": [
@@ -78,6 +86,12 @@
       "serviceId": "register",
       "label": "アカウント",
       "url": "https://register.bassaps.com/"
+    },
+    {
+      "id": "srtools",
+      "serviceId": "srtools",
+      "label": "SRTools",
+      "url": "https://srtools.bassaps.com/"
     }
   ],
   "guides": {

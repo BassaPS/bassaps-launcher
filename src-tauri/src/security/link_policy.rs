@@ -19,6 +19,7 @@ const ALLOWED_BASSAPS_HOSTS: &[&str] = &[
     "download.bassaps.com",
     "docs.bassaps.com",
     "status.bassaps.com",
+    "srtools.bassaps.com",
 ];
 
 const ALLOWED_OFFICIAL_NEWS_HOSTS: &[&str] = &[
@@ -222,6 +223,7 @@ mod tests {
     fn allows_known_bassaps_and_repo_urls() {
         assert!(validate_external_web_url("https://bassaps.com/news").is_ok());
         assert!(validate_external_web_url("https://docs.bassaps.com/guide/getting-started").is_ok());
+        assert!(validate_external_web_url("https://srtools.bassaps.com/").is_ok());
         assert!(validate_external_web_url("https://github.com/BassaPS/bassaps-launcher/releases").is_ok());
         assert!(validate_external_web_url("https://github.com/BassaPS/launcher/releases").is_ok());
         assert!(validate_external_web_url("https://srtools.punklorde.org/").is_ok());
